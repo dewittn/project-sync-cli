@@ -1,0 +1,47 @@
+name: prjsync-dev-mirror
+
+services:
+  database:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: nocodb
+      POSTGRES_DB: nocodb
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username=nocodb", "--dbname=nocodb"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  nocodb:
+    image: nocodb/nocodb:2026.12.0
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      NC_DB: pg://database:5432?u=nocodb&d=nocodb
+      NC_DISABLE_TELE: "true"
+      NC_PUSH_VIA_CLOUD: "false"
+      NC_PUBLIC_URL: http://127.0.0.1:18090
+    ports:
+      - "127.0.0.1:18090:8080"
+    volumes:
+      - nocodb:/usr/app/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--quiet",
+          "--output-document=-",
+          "http://127.0.0.1:8080/api/v1/health",
+        ]
+      interval: 1s
+      timeout: 3s
+      retries: 90
+
+volumes:
+  database:
+  nocodb:
