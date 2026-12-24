@@ -1,11 +1,16 @@
+import { normalizeTitle } from "../planning/texts.ts";
+
 export function withStatusTag(
   tags: readonly string[],
-  status: string,
+  status: string | null,
   statuses: readonly string[],
 ): string[] {
   const kept = tags.filter(
-    (tag) => isSameTag(tag, status) || !includesTag(statuses, tag),
+    (tag) =>
+      (status !== null && isSameTag(tag, status)) ||
+      !includesTag(statuses, tag),
   );
+  if (status === null) return kept;
   return includesTag(kept, status) ? kept : [...kept, status];
 }
 
@@ -24,9 +29,5 @@ function includesTag(tags: readonly string[], wanted: string): boolean {
 }
 
 function isSameTag(one: string, other: string): boolean {
-  return fold(one) === fold(other);
-}
-
-function fold(tag: string): string {
-  return tag.normalize("NFC").toLowerCase();
+  return normalizeTitle(one) === normalizeTitle(other);
 }

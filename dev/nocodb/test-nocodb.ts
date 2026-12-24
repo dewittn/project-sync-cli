@@ -3,7 +3,7 @@ import { readConnection } from "../mirror/connection.ts";
 import { LocalNocoDb } from "../mirror/local-nocodb.ts";
 import { CONNECTION_FILE } from "../paths.ts";
 import { listedRecords } from "../scenarios/scenarios.ts";
-import { startFakeNocoDb } from "./fake-nocodb.ts";
+import { openFakeNocoDb } from "./fake-nocodb.ts";
 
 const FAKE_TOKEN = "Fk7Qz2Xw9Rt4Lp6Vb3Nm8Hs5Jd1Gc0Yk";
 const FAKE_TABLE_ID = "mfaketable000001";
@@ -29,6 +29,14 @@ const FIELDS: FieldDefinition[] = [
   { title: "Things UUID", type: "SingleLineText" },
 ];
 
+const answers = new Map<string, Answer>();
+let opened = 0;
+let sharedServer: ReturnType<typeof startSharedServer> | undefined;
+
+export type Gate = (
+  stage: "before" | "after",
+  request: SeenRequest,
+) => Promise<Response | void>;
 export type SeenRequest = { method: string; path: string; body: unknown };
 
 export type TestNocoDb = {
@@ -37,10 +45,16 @@ export type TestNocoDb = {
   tableId: string;
   records: object[];
   seen: SeenRequest[];
+  gate: Gate;
   close: () => Promise<void>;
 };
 
-type Target = Omit<TestNocoDb, "seen" | "records">;
+type Answer = (request: Request) => Promise<Response>;
+type Target = Pick<TestNocoDb, "token" | "tableId"> & {
+  answer: Answer;
+  close: () => Promise<void>;
+};
+type Recorder = Pick<TestNocoDb, "seen" | "gate">;
 
 export function seedRecords(): object[] {
   const scenarios = listedRecords();
@@ -53,27 +67,44 @@ export function seedRecords(): object[] {
 
 export async function openTestNocoDb(
   records: object[] = seedRecords(),
+  fields = FIELDS,
 ): Promise<TestNocoDb> {
   const target =
     process.env.PRJSYNC_TEST_NOCODB === "mirror"
-      ? await openMirrorTable(records)
-      : openFakeTable(records);
-  const seen: SeenRequest[] = [];
-  const recorder = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: (request) => forward(request, target.address, seen),
-  });
-  return {
-    ...target,
+      ? await openMirrorTable(records, fields)
+      : openFakeTable(records, fields);
+  const watched: Recorder = { seen: [], gate: async () => {} };
+  const { token, tableId, answer } = target;
+  const name = `table${++opened}`;
+  answers.set(name, (request) => record(request, answer, watched));
+  sharedServer ??= startSharedServer();
+  return Object.assign(watched, {
+    token,
+    tableId,
     records,
-    seen,
-    address: `http://127.0.0.1:${recorder.port}`,
+    address: `http://127.0.0.1:${sharedServer.port}/${name}`,
     async close() {
-      await recorder.stop(true);
+      answers.delete(name);
       await target.close();
     },
-  };
+  });
+}
+
+function startSharedServer() {
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 0,
+    fetch(request) {
+      const { origin, pathname, search } = new URL(request.url);
+      const [, name = "", rest = ""] = /^\/(\w+)(\/.*)$/.exec(pathname) ?? [];
+      const answer = answers.get(name);
+      if (!answer) return new Response(null, { status: 503 });
+      return answer(new Request(origin + rest + search, request));
+    },
+  });
+  server.unref();
+  return server;
 }
 
 export async function unusedAddress(): Promise<string> {
@@ -87,22 +118,24 @@ export async function unusedAddress(): Promise<string> {
   return address;
 }
 
-function openFakeTable(records: object[]): Target {
-  const server = startFakeNocoDb(FAKE_TOKEN, {
-    id: FAKE_TABLE_ID,
-    title: "Projects",
-    fields: FIELDS,
-    records,
-  });
+function openFakeTable(records: object[], fields: FieldDefinition[]): Target {
   return {
-    address: `http://127.0.0.1:${server.port}`,
     token: FAKE_TOKEN,
     tableId: FAKE_TABLE_ID,
-    close: () => server.stop(true),
+    answer: openFakeNocoDb(FAKE_TOKEN, {
+      id: FAKE_TABLE_ID,
+      title: "Projects",
+      fields,
+      records,
+    }),
+    close: async () => {},
   };
 }
 
-async function openMirrorTable(records: object[]): Promise<Target> {
+async function openMirrorTable(
+  records: object[],
+  fields: FieldDefinition[],
+): Promise<Target> {
   const connection = await readConnection(CONNECTION_FILE);
   const token = connection.PRJSYNC_LOCAL_TOKEN;
   const address = connection.PRJSYNC_LOCAL_URL;
@@ -110,36 +143,45 @@ async function openMirrorTable(records: object[]): Promise<Target> {
   const tableId = await mirror.createTable(
     connection.PRJSYNC_LOCAL_BASE_ID,
     `Client test ${crypto.randomUUID()}`,
-    FIELDS,
+    fields,
   );
   await mirror.insertRecords(tableId, records as Record<string, unknown>[]);
   return {
-    address,
     token,
     tableId,
+    answer: (request) => forward(request, address),
     close: () => mirror.deleteTable(tableId),
   };
 }
 
-async function forward(
+async function record(
   request: Request,
-  target: string,
-  seen: SeenRequest[],
+  answer: Answer,
+  watched: Recorder,
 ): Promise<Response> {
   const { pathname, search } = new URL(request.url);
-  const text = await request.text();
-  seen.push({
+  const text = await request.clone().text();
+  const seen: SeenRequest = {
     method: request.method,
     path: pathname + search,
     body: text ? JSON.parse(text) : undefined,
-  });
+  };
+  watched.seen.push(seen);
+  const early = await watched.gate("before", seen);
+  if (early) return early;
+  const answered = await answer(request);
+  return (await watched.gate("after", seen)) ?? answered;
+}
+
+async function forward(request: Request, target: string): Promise<Response> {
+  const { pathname, search } = new URL(request.url);
   const answer = await fetch(target + pathname + search, {
     method: request.method,
     headers: {
       "content-type": "application/json",
       "xc-token": request.headers.get("xc-token") ?? "",
     },
-    body: text || undefined,
+    body: (await request.text()) || undefined,
     redirect: "error",
     proxy: false,
   });

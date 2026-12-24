@@ -2,10 +2,12 @@ import {
   appendFile,
   chmod,
   mkdir,
+  open,
   readFile,
   rename,
   rm,
   stat,
+  truncate,
   writeFile,
 } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
@@ -13,6 +15,7 @@ import { isStandaloneExecutable } from "bun";
 import { errorCode, Failure } from "../failure.ts";
 import { IS_RELEASE } from "../release.ts";
 import type { HomeFile } from "./files.ts";
+import { Lock } from "./lock.ts";
 import { REAL_HOME, resolveAllowed } from "./real-home.ts";
 
 const OWNER_ONLY = 0o600;
@@ -68,12 +71,39 @@ export class Home {
     });
   }
 
+  async appendDurably(name: HomeFile, text: string): Promise<void> {
+    const file = await this.#locate(name);
+    await withFile(file, async () => {
+      await makeFolder(file);
+      const handle = await open(file, "a", OWNER_ONLY);
+      try {
+        await handle.appendFile(text);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+    });
+  }
+
+  async shorten(name: HomeFile, bytes: number): Promise<void> {
+    const file = await this.#locate(name);
+    await withFile(file, () => truncate(file, bytes));
+  }
+
+  async lock(name: HomeFile): Promise<Lock | undefined> {
+    const file = await this.#locate(name);
+    return withFile(file, async () => {
+      await makeFolder(file);
+      return Lock.take(file);
+    });
+  }
+
   #locate(name: HomeFile): Promise<string> {
     return resolveAllowed(join(this.folder, name));
   }
 }
 
-function defaultFolder(): string {
+export function defaultFolder(): string {
   if (IS_RELEASE) return REAL_HOME;
   if (!isStandaloneExecutable)
     return join(import.meta.dir, "../../dev-data/test-home");
@@ -92,6 +122,7 @@ async function withFile<T>(file: string, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
+    if (error instanceof Failure) throw error;
     throw new Failure(`${file} cannot be used (${errorCode(error)}).`);
   }
 }

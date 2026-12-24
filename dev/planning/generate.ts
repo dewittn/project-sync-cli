@@ -126,7 +126,8 @@ export function generateInput(random: Random): PlanningInput {
         .map((projectId) => ({
           projectId,
           recordId: Id as number,
-          text: pick([String(Goal ?? ""), ...TEXTS]),
+          note: pick([String(Goal ?? ""), ...TEXTS]),
+          goal: pick([String(Goal ?? ""), ...TEXTS]),
         })),
     ),
     ignored: {

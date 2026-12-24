@@ -1,4 +1,4 @@
-import { Failure } from "../failure.ts";
+import { describeError } from "../failure.ts";
 import type { HomeFile } from "../home/files.ts";
 import type { Home } from "../home/home.ts";
 
@@ -21,6 +21,10 @@ export class Report {
     process.stdout.write(`${text}\n`);
   }
 
+  notice(text: string): void {
+    process.stderr.write(`${text}\n`);
+  }
+
   progress(text: string): void {
     if (this.#isVerbose) process.stderr.write(`${text}\n`);
   }
@@ -35,7 +39,7 @@ export class Report {
   }
 
   async fail(error: unknown): Promise<void> {
-    const { message, details } = describe(error);
+    const { message, details } = describeError(error);
     process.stderr.write(`Error: ${message}\n`);
     if (this.#home) return this.#log("error", message, details);
     process.stderr.write("There is no usable home folder to log this in.\n");
@@ -53,19 +57,8 @@ export class Report {
       await this.#home?.append(LOG_FILE, `${JSON.stringify(entry)}\n`);
     } catch (error) {
       process.stderr.write(
-        `The ${level} could not be logged: ${describe(error).message}\n`,
+        `The ${level} could not be logged: ${describeError(error).message}\n`,
       );
     }
   }
-}
-
-function describe(error: unknown): { message: string; details: object } {
-  if (error instanceof Failure)
-    return { message: error.message, details: error.details };
-  const { name, message, stack } =
-    error instanceof Error ? error : new Error("something else was thrown");
-  return {
-    message: `This is a mistake in prjsync: ${name}: ${message}`,
-    details: { stack },
-  };
 }

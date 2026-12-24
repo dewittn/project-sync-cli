@@ -39,11 +39,11 @@ async function statIfAny(path: string) {
   return stat(path).catch(() => undefined);
 }
 
-function fold(path: string): string {
+export function fold(path: string): string {
   return path.normalize("NFC").toLowerCase();
 }
 
-async function followLinks(path: string): Promise<string> {
+export async function followLinks(path: string): Promise<string> {
   try {
     return await realpath(path);
   } catch (error) {

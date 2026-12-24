@@ -5,10 +5,9 @@ code in this repository.
 
 ## Project Overview
 
-prjsync - A Bun and TypeScript CLI that will synchronize projects from Things 3
-(macOS task manager) to a NocoDB table. It is being rebuilt: there is no `sync`
-command yet, and `README.md`, `docs/` and the release workflow still describe
-the old Deno version.
+prjsync - A Bun and TypeScript CLI that synchronizes projects between Things 3
+(macOS task manager) and a NocoDB table. It is being rebuilt: `README.md`,
+`docs/` and the release workflow still describe the old Deno version.
 
 ## The gate
 
@@ -24,7 +23,7 @@ container, token or export file.
 | `bun run typecheck`     | Only the type check                                                   |
 | `bun run lint`          | Only the linter                                                       |
 | `bun run test`          | Only the tests                                                        |
-| `bun run test:mirror`   | The NocoDB client's tests against the local NocoDB (`dev/README.md`)  |
+| `bun run test:mirror`   | The client's and the sync's tests on the local NocoDB (`dev/README.md`) |
 | `bun run test:rebuild`  | The rebuild's tests. Rebuilds the local NocoDB twice, in 80 seconds   |
 | `bun run fmt`           | Formats `src/`, `dev/` and `lint/`                                    |
 | `bun run start test`    | Runs `prjsync test` from source. Any command and options can follow   |
@@ -74,6 +73,10 @@ characters in a row with the token, because `status` and the log show them.
 `Token.reveal()` is for the request header and the config file only.
 
 ## Writes
+
+Every change to Things goes through `#change` in `src/things/project-writer.ts`,
+every change to NocoDB through `#write` in `src/nocodb/table.ts`. A test counts
+them.
 
 Every failed write says whether it happened: `written` in the error and the log
 is `no`, `maybe` or `yes`. Never repeat a create on `maybe` or `yes` without
@@ -130,11 +133,62 @@ fields.
 - Two settings are only in `config.json`: `similarityThreshold` (0.4) and
   `maxNewThingsProjects` (5).
 
+## A sync
+
+`src/sync/engine.ts` reads both sides, finishes what an earlier run left,
+makes the plan and carries it out project by project. It decides nothing about
+matching. These rules keep it safe to kill and to repeat:
+
+- `journal.jsonl` has the old values on disk before a change is sent, and the id
+  of a new record or project as soon as it is known.
+- Both texts of a merge are in `merges.jsonl` before its first write.
+- `src/sync/recovery.ts` links what was created and finishes half a merge before
+  the plan is made.
+- After a creation in Things without a clear answer, every project created since
+  that no record carries and the journal doesn't know may be the one. The run
+  lists them, and links and creates nothing for them. It never compares contents.
+  The planner may link the one with exactly the record's title, but only when no
+  other project is in doubt: the owner may have renamed ours and made another
+  with its old title. A UUID in the record settles it. So does ignoring the
+  record or the projects, which is only right when none of them is ours.
+- A record is read again before it is changed. If a mapped field differs from
+  what was planned, nothing is written.
+- The run remembers the note and the Goal of a pair apart, each as it was read
+  back. If that isn't known, the pair keeps its older memory. Never remember a
+  text that was only sent: the next run would copy a damaged text back.
+- Ctrl-C lets the project in progress finish. Whatever stops a run, the message
+  says how many changes were made.
+- `sync.lock` is locked by macOS while a run lives, so a killed run frees it.
+- A record that can't be written (full disk) stops the whole run.
+
+Three limits are known and accepted:
+
+- When a text was written but the run didn't learn it (a lost answer, a kill), and
+  the owner then puts exactly the old text back on that side, the next run takes
+  that side for the unedited one.
+- `sync.lock` is in the home folder, so two home folders can sync the same table
+  at the same time.
+- The journal and the last synced texts are on one Mac. Two Macs that sync the
+  same table can overwrite an edit or make a project twice, so always sync from
+  the same one.
+
+All records are lines of JSON that are only added to, in the home folder. The
+owner's decisions are in `prjsync-decisions.md`, in the folder set with
+`prjsync config --decisions-folder`. prjsync never changes that file. A line that means nothing stops the run, except
+one that starts with `>`, and so does a file without a section. Ids and keys that
+match nothing are only mentioned. Outside a release build the folder must be
+inside the test home folder.
+
+After a change to `src/sync/`, `interrupted-run.test.ts` and
+`any-projects.test.ts` matter most: they stop a run at every write and every
+record, and compare the end with a complete run.
+
 ## Layout
 
 - `src/main.ts`: reads the arguments and starts a command
 - `src/session.ts`: what every command goes through to get settings and the table
-- `src/commands/`: `config`, `map`, `status`, `test`
+- `src/commands/`: `config`, `map`, `status`, `sync`, `test`
+- `src/sync/`: carries the plan out, and keeps the records of every run
 - `src/settings/`: the config file, and flag, variable, file, default in that order
 - `src/nocodb/`: the client
 - `src/planning/`: decides what a sync should change

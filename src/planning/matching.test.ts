@@ -119,7 +119,7 @@ test("a pair that is linked again uses the text it held after its last sync", ()
   const { projects, issues } = plan({
     open: [openProject("P1", TITLE, { notes: note })],
     records: [tableRecord(1, TITLE, { Goal: goal })],
-    lastSynced: [{ projectId: "P1", recordId: 1, text: goal }],
+    lastSynced: [{ projectId: "P1", recordId: 1, note: goal, goal }],
   });
   expect(projects).toMatchObject([
     {
@@ -456,7 +456,7 @@ test("a record created in NocoDB: a project is planned in Things and linked to t
       list: "anytime",
       statusTag: "2) Stones",
       linkField: "Things UUID",
-      syncedText: "Six boards.",
+      texts: { note: "Six boards.", goal: "Six boards.\r\n" },
     },
   ]);
   expect(report.heldBack).toEqual([]);

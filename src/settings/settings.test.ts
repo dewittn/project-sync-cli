@@ -52,6 +52,11 @@ test("a setting that holds the token stops every command, wherever it comes from
     () => resolveSettings(flags, {}, { ...CONFIG, projectName: token }),
     "base name",
   );
+  refused(
+    () =>
+      resolveSettings(flags, {}, { ...CONFIG, decisionsFolder: `/${token}` }),
+    "decisions folder",
+  );
 });
 
 test("the limits of a sync come from the file, or else have defaults", () => {

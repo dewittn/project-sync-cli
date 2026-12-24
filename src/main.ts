@@ -4,6 +4,7 @@ import type { Command, Options, OptionValues } from "./commands/command.ts";
 import { configCommand } from "./commands/config.ts";
 import { mapCommand } from "./commands/map.ts";
 import { statusCommand } from "./commands/status.ts";
+import { syncCommand } from "./commands/sync.ts";
 import { testCommand } from "./commands/test.ts";
 import { errorCode, Failure } from "./failure.ts";
 import { Home } from "./home/home.ts";
@@ -15,6 +16,7 @@ const COMMANDS: Record<string, Command> = {
   config: configCommand,
   map: mapCommand,
   status: statusCommand,
+  sync: syncCommand,
   test: testCommand,
 };
 

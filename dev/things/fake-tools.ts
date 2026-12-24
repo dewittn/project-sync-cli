@@ -112,7 +112,7 @@ function isAnswerOn(
 
 function withFaults(
   changes: Change[],
-  { ignoredFields = [], trimsNotes }: Faults,
+  { ignoredFields = [], trimsNotes, joinsParagraphs }: Faults,
 ): Change[] {
   return changes.map((change) => {
     const attributes = Object.fromEntries(
@@ -120,11 +120,18 @@ function withFaults(
         .filter(([name]) => !ignoredFields.includes(name))
         .map(([name, value]) => [
           name,
-          trimsNotes && name === "notes" ? String(value).trim() : value,
+          name === "notes" && typeof value === "string"
+            ? savedNotes(value)
+            : value,
         ]),
     );
     return { ...change, attributes };
   });
+
+  function savedNotes(notes: string): string {
+    const joined = joinsParagraphs ? notes.replaceAll("\n\n", "\n") : notes;
+    return trimsNotes ? joined.trim() : joined;
+  }
 }
 
 function refuseUnknownFilters(args: Args): void {

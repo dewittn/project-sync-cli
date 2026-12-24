@@ -15,6 +15,10 @@ import { buildProgram } from "../dev/build/build-program.ts";
 import { type TestCli, withTestCli, writeConfig } from "../dev/cli/test-cli.ts";
 import { openTestNocoDb, type TestNocoDb } from "../dev/nocodb/test-nocodb.ts";
 import { DEV_DATA, REPO_ROOT } from "../dev/paths.ts";
+import { FIELD_MAPPINGS } from "../dev/planning/planning-data.ts";
+import { listedRecords } from "../dev/scenarios/scenarios.ts";
+import { DECISIONS_FILE } from "./home/decisions-folder.ts";
+import { EMPTY_DECISIONS_FILE } from "./sync/decisions.ts";
 
 const PRODUCTION = "https://nocodb.prjsync.invalid";
 const ONLY_RELEASE = /Only a release build may/;
@@ -280,6 +284,83 @@ appendFileSync(${JSON.stringify(trapped)}, process.argv.join(" ") + "\\n");`;
   });
 }
 
+for (const way of WAYS)
+  test(`${way} refuses a decisions folder outside its test home folder, whatever names it`, async () => {
+    await withTestCli(async (cli) => {
+      const program = programOf(way, cli);
+      const outside = join(cli.dir, "real-decisions");
+      await mkdir(outside);
+      const decisions = join(outside, DECISIONS_FILE);
+      await writeFile(decisions, EMPTY_DECISIONS_FILE);
+      const home = join(cli.dir, "home");
+      await writeConfig(home, workingConfig());
+      const linked = join(cli.testHome, "linked");
+      await mkdir(cli.testHome, { recursive: true });
+      await symlink(outside, linked);
+      for (const folder of [outside, home, linked, `${linked}/../linked`]) {
+        const saved = await cli.run(
+          ["config", "--home", home, "--decisions-folder", folder],
+          { program },
+        );
+        expect(saved.exitCode).toBe(1);
+        expect(saved.stderr).toMatch(ONLY_RELEASE);
+        await writeConfig(home, workingConfig({ decisionsFolder: folder }));
+        for (const args of [["sync"], ["sync", "--dry-run"]]) {
+          const { exitCode, stdout, stderr } = await cli.run(
+            [...args, "--home", home],
+            { program, env: { PRJSYNC_RELEASE: "true" } },
+          );
+          expect({ exitCode, stdout }).toEqual({ exitCode: 1, stdout: "" });
+          expect(stderr).toMatch(ONLY_RELEASE);
+        }
+      }
+      expect(await readdir(outside)).toEqual([DECISIONS_FILE]);
+      expect(await readFile(decisions, "utf8")).toBe(EMPTY_DECISIONS_FILE);
+      expect(nocodb.seen).toEqual([]);
+    });
+  }, 30_000);
+
+test("source refuses a decisions file that is a link to one outside its test home folder", async () => {
+  await withTestCli(async (cli) => {
+    const real = join(cli.dir, DECISIONS_FILE);
+    await writeFile(real, EMPTY_DECISIONS_FILE);
+    const folder = join(cli.testHome, "decisions");
+    await writeConfig(cli.testHome, workingConfig({ decisionsFolder: folder }));
+    await mkdir(folder);
+    await symlink(real, join(folder, DECISIONS_FILE));
+    const { exitCode, stderr } = await cli.run(["sync"]);
+    expect(exitCode).toBe(1);
+    expect(stderr).toMatch(ONLY_RELEASE);
+  });
+});
+
+test("A sync from source: with or without flags it touches no other server, home folder or Things", async () => {
+  await withRealHome(async (cli, real) => {
+    const folder = join(cli.testHome, "decisions");
+    await writeConfig(
+      cli.testHome,
+      workingConfig({ decisionsFolder: folder, nocodbUrl: PRODUCTION }),
+    );
+    await mkdir(folder);
+    await writeFile(join(folder, DECISIONS_FILE), EMPTY_DECISIONS_FILE);
+    const attempts: { args?: string[]; env?: Record<string, string> }[] = [
+      {},
+      { args: ["--dry-run"] },
+      { args: ["--nocodb-url", PRODUCTION] },
+      { env: { PRJSYNC_NOCODB_URL: PRODUCTION, PRJSYNC_RELEASE: "true" } },
+      { args: ["--home", real] },
+      { env: { PRJSYNC_HOME: real } },
+    ];
+    for (const { args = [], env } of attempts) {
+      const { exitCode, stderr } = await cli.run(["sync", ...args], { env });
+      expect(exitCode).toBe(1);
+      expect(stderr).toMatch(ONLY_RELEASE);
+    }
+    const fakeThings = join(cli.checkout, "dev-data/fake-things.json");
+    expect(await Bun.file(fakeThings).exists()).toBeFalse();
+  });
+}, 30_000);
+
 test("a build reads no .env or bunfig.toml from the current folder", async () => {
   await withTestCli(async (cli) => {
     const cwd = join(cli.dir, "project");
@@ -325,6 +406,30 @@ test("the build command makes an ordinary build that uses its checkout's test ho
       program: [join(checkout, "dist/prjsync")],
     });
     expect(stderr).toContain(`There is no config.json in ${cli.testHome}`);
+
+    const table = await openTestNocoDb(listedRecords());
+    try {
+      const folder = join(cli.testHome, "decisions");
+      await writeConfig(
+        cli.testHome,
+        workingConfig({
+          nocodbUrl: table.address,
+          tableId: table.tableId,
+          fieldMappings: FIELD_MAPPINGS,
+        }),
+      );
+      await mkdir(folder);
+      const program = [join(checkout, "dist/prjsync")];
+      await cli.run(["config", "--decisions-folder", folder], { program });
+      const synced = await cli.run(["sync"], { program, cwd });
+      expect(synced).toMatchObject({ exitCode: 0, stderr: "" });
+      expect(synced.stdout).toStartWith("Sync finished.");
+      const things = join(checkout, "dev-data/fake-things.json");
+      expect(await readFile(things, "utf8")).toContain("paper lantern");
+      expect(await readdir(cli.testHome)).toContain("journal.jsonl");
+    } finally {
+      await table.close();
+    }
   });
 }, 30_000);
 

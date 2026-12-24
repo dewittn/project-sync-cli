@@ -13,6 +13,8 @@ export type FieldChange = {
   why: string;
 };
 
+export type Texts = { note: string; goal: string };
+
 export type NoteChange = { from: string; to: string; why: string };
 
 export type TagChange = {
@@ -33,7 +35,7 @@ export type ProjectDecision = {
   recordChanges: FieldChange[];
   note: NoteChange | null;
   tags: TagChange | null;
-  syncedText: string | null;
+  texts: Texts | null;
 };
 
 export type NewThingsProject = {
@@ -44,7 +46,7 @@ export type NewThingsProject = {
   list: "someday" | "anytime";
   statusTag: string | null;
   linkField: string;
-  syncedText: string | null;
+  texts: Texts | null;
   why: string;
 };
 
@@ -119,6 +121,12 @@ export type HeldBackEntry = {
   otherRecords: RecordRef[];
 };
 
+export type DifferentTextsEntry = {
+  project: ProjectRef;
+  record: RecordRef;
+  why: string;
+};
+
 export type IgnoredEntry = {
   project: ProjectRef | null;
   record: RecordRef | null;
@@ -129,6 +137,7 @@ export type PlanReport = {
   closedRecords: ClosedRecordEntry[];
   goneProjects: GoneProjectEntry[];
   heldBack: HeldBackEntry[];
+  differentTexts: DifferentTextsEntry[];
   ignored: IgnoredEntry[];
 };
 

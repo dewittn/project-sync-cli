@@ -1,9 +1,10 @@
-import type { PlanningInput, SyncedText } from "../../src/planning/input.ts";
+import type { PlanningInput } from "../../src/planning/input.ts";
 import type {
   NewThingsProject,
   Plan,
   ProjectDecision,
   RecordId,
+  Texts,
 } from "../../src/planning/plan.ts";
 
 type Row = Record<string, unknown>;
@@ -24,21 +25,15 @@ export function applyPlan(
     const row = decision.record ? findRow(decision.record.id) : addRow(next);
     if (decision.recordChanges.length) writeFields(next, row, decision);
     changeProject(next, decision, saveNote);
-    remember(next, {
-      projectId: decision.project.id,
-      recordId: row[primaryKey] as RecordId,
-      text: decision.syncedText,
-    });
+    const { id } = decision.project;
+    remember(next, id, row, decision.texts);
   }
   for (const created of plan.newThingsProjects) {
     const projectId = createProject(next, created, saveNote);
     if (!isLinkWritten(created)) continue;
-    findRow(created.record.id)[created.linkField] = projectId;
-    remember(next, {
-      projectId,
-      recordId: created.record.id,
-      text: created.syncedText,
-    });
+    const row = findRow(created.record.id);
+    row[created.linkField] = projectId;
+    remember(next, projectId, row, created.texts);
   }
   next.records = next.records.filter((row) => row[primaryKey] !== undefined);
   return next;
@@ -105,14 +100,19 @@ function createProject(
 
 function remember(
   input: PlanningInput,
-  pair: Omit<SyncedText, "text"> & { text: string | null },
+  projectId: string,
+  row: Row,
+  planned: Texts | null,
 ): void {
-  const { projectId, recordId, text } = pair;
-  if (text === null) return;
+  if (!planned) return;
+  const recordId = row[input.table.primaryKey] as RecordId;
+  const { notes } = input.things.open.find(({ id }) => id === projectId)!;
+  const [goalField = ""] =
+    Object.entries(input.fieldMappings).find(([, to]) => to === "notes") ?? [];
   input.lastSynced = [
     ...input.lastSynced.filter(
       (other) => other.projectId !== projectId || other.recordId !== recordId,
     ),
-    { projectId, recordId, text },
+    { projectId, recordId, note: notes, goal: String(row[goalField] ?? "") },
   ];
 }

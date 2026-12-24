@@ -1,6 +1,7 @@
 import { Failure } from "../failure.ts";
-import type { NocoDb } from "./nocodb.ts";
-import { NotSentError, RequestError } from "./request-error.ts";
+import type { TableField, TableShape } from "../planning/input.ts";
+import type { Content, NocoDb } from "./nocodb.ts";
+import { NotSentError, RequestError, type Written } from "./request-error.ts";
 
 const PAGE_SIZE = 100;
 const TABLE_ID = /^\w+$/;
@@ -10,14 +11,25 @@ export type FieldValues = Record<string, FieldValue>;
 export type RecordId = string | number;
 export type TableRecord = Record<string, unknown>;
 
-type Column = { title: string; pk?: unknown; system?: unknown };
+type Column = {
+  title: string;
+  uidt?: unknown;
+  pk?: unknown;
+  system?: unknown;
+  colOptions?: { options?: unknown } | null;
+};
 type Definition = { title: string; columns: Column[] };
-type Page = { list: TableRecord[]; pageInfo: { isLastPage: boolean } };
+type Page = {
+  list: TableRecord[];
+  pageInfo: { isLastPage: boolean; totalRows?: unknown };
+};
+type OnCreated = (id: RecordId) => Promise<void> | void;
 
 export class Table {
   readonly title: string;
   readonly fields: string[];
   readonly primaryKey: string;
+  readonly shape: TableShape;
   readonly #nocodb: NocoDb;
   readonly #records: string;
 
@@ -30,10 +42,13 @@ export class Table {
     if (!key)
       throw new Failure(`The NocoDB table "${title}" has no primary key.`);
     this.title = title;
-    this.fields = columns
-      .filter(({ system }) => !system)
-      .map((column) => column.title);
     this.primaryKey = key.title;
+    this.shape = {
+      title,
+      primaryKey: key.title,
+      fields: columns.filter(({ system }) => !system).map(toField),
+    };
+    this.fields = this.shape.fields.map((field) => field.title);
     this.#nocodb = nocodb;
     this.#records = `/api/v2/tables/${tableId}/records`;
   }
@@ -46,7 +61,9 @@ export class Table {
     const definition = await readDefinition(nocodb, tableId);
     const names = [
       definition.title,
-      ...definition.columns.map(({ title }) => title),
+      ...definition.columns
+        .map(toField)
+        .flatMap(({ title, options = [] }) => [title, ...options]),
     ];
     if (names.some((name) => nocodb.hasTokenPieceIn(name)))
       throw new Failure(
@@ -62,8 +79,13 @@ export class Table {
     );
   }
 
+  holdsToken(data: unknown): boolean {
+    return this.#nocodb.isTokenIn(data);
+  }
+
   async readAll(): Promise<TableRecord[]> {
     const records: TableRecord[] = [];
+    const totals = new Set<unknown>();
     while (true) {
       const query = new URLSearchParams({
         sort: this.primaryKey,
@@ -76,23 +98,47 @@ export class Table {
         { isExpected: isPage },
       );
       records.push(...list);
-      if (pageInfo.isLastPage) return records;
+      totals.add(pageInfo.totalRows ?? null);
+      if (!pageInfo.isLastPage) continue;
+      const [total] = totals;
+      const isComplete = total === null || total === records.length;
+      if (totals.size === 1 && isComplete) return records;
+      throw new Failure(
+        `NocoDB gave ${records.length} records of the table "${this.title}" and said that it holds ${[...totals].map(String).join(", then ")}. The table may have changed during the read. Run the command again.`,
+      );
     }
   }
 
-  async create(values: FieldValues): Promise<TableRecord> {
+  async read(id: RecordId): Promise<TableRecord | undefined> {
+    try {
+      return await this.#readOne(id);
+    } catch (error) {
+      const isMissing =
+        error instanceof RequestError &&
+        error.outcome.code === "ERR_RECORD_NOT_FOUND";
+      if (isMissing) return undefined;
+      throw error;
+    }
+  }
+
+  async create(
+    values: FieldValues,
+    onCreated: OnCreated = () => {},
+  ): Promise<TableRecord> {
     const body = this.#toBody(values);
-    const created = await this.#nocodb.send("POST", this.#records, {
+    const created = await this.#write("POST", {
       body,
       fields: Object.keys(body),
-      isExpected: (answer) => this.#hasId(answer),
+      isExpected: (answer): answer is TableRecord => this.#hasId(answer),
     });
-    return this.#readCreated(this.idOf(created));
+    const id = this.idOf(created);
+    await onCreated(id);
+    return this.#readCreated(id);
   }
 
   async update(id: RecordId, values: FieldValues): Promise<void> {
     const body = this.#toBody(values);
-    await this.#nocodb.send("PATCH", this.#records, {
+    await this.#write("PATCH", {
       body: [{ ...body, [this.primaryKey]: id }],
       fields: Object.keys(body),
       record: String(id),
@@ -103,14 +149,22 @@ export class Table {
     });
   }
 
-  async #readCreated(id: RecordId): Promise<TableRecord> {
+  #write<T>(method: "POST" | "PATCH", content: Content<T>): Promise<T> {
+    return this.#nocodb.send(method, this.#records, content);
+  }
+
+  #readOne(id: RecordId, written?: Written): Promise<TableRecord> {
     const path = `${this.#records}/${encodeURIComponent(id)}`;
+    return this.#nocodb.send("GET", path, {
+      record: String(id),
+      written,
+      isExpected: (answer) => this.#hasId(answer, id),
+    });
+  }
+
+  async #readCreated(id: RecordId): Promise<TableRecord> {
     try {
-      return await this.#nocodb.send("GET", path, {
-        record: String(id),
-        written: "yes",
-        isExpected: (answer) => this.#hasId(answer, id),
-      });
+      return await this.#readOne(id, "yes");
     } catch (error) {
       if (!(error instanceof RequestError)) throw error;
       throw new RequestError(
@@ -140,6 +194,16 @@ export class Table {
       );
     return Object.fromEntries(given);
   }
+}
+
+function toField({ title, uidt, colOptions }: Column): TableField {
+  const type = typeof uidt === "string" ? uidt : "";
+  const options: unknown = colOptions?.options;
+  if (!Array.isArray(options)) return { title, type };
+  const names = (options as ({ title?: unknown } | null)[])
+    .map((option) => option?.title)
+    .filter((name) => typeof name === "string");
+  return { title, type, options: names };
 }
 
 async function readDefinition(

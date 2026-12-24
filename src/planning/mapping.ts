@@ -13,7 +13,7 @@ export type MappedFields = {
 };
 
 const PROPERTIES: Property[] = ["title", "id", "notes", "area", "status"];
-const REQUIRED: Property[] = ["title", "id", "status"];
+export const REQUIRED: Property[] = ["title", "id", "status"];
 
 export function checkFieldsExist(
   tableTitle: string,

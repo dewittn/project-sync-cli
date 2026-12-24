@@ -14,7 +14,7 @@ const THIS_MAC = ["127.0.0.1", "localhost", "[::1]"];
 
 export type Progress = (message: string) => void;
 
-type Content<T> = {
+export type Content<T> = {
   body?: unknown;
   fields?: string[];
   record?: string;
@@ -71,12 +71,16 @@ export class NocoDb {
     return this.#token.hasPieceIn(text);
   }
 
+  isTokenIn(data: unknown): boolean {
+    return this.#token.isInAnswer(data);
+  }
+
   #findProblem(
     answer: unknown,
     isExpected: (answer: unknown) => boolean,
   ): string | undefined {
     if (answer === undefined) return "the answer is not JSON";
-    if (this.#token.isInAnswer(answer))
+    if (this.isTokenIn(answer))
       return "the answer repeats the token, so it is not used";
     if (!isExpected(answer))
       return "the answer is not what this request should get";

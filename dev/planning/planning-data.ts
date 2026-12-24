@@ -81,6 +81,7 @@ export function planningInput({
     records,
     fieldMappings: FIELD_MAPPINGS,
     lastSynced: [],
+    recordsInDoubt: [],
     ignored: { projects: [], records: [], ...ignored },
     limits: {
       similarityThreshold: DEFAULT_SIMILARITY_THRESHOLD,

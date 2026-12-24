@@ -16,20 +16,12 @@ import {
   THINGS_PROPERTIES,
 } from "./map-listing.ts";
 
-const AUTO_MAPPINGS: FieldMappings = {
-  Title: "title",
-  "Project Name": "title",
-  project_name: "title",
-  "Things UUID": "id",
-  things_uuid: "id",
-  UUID: "id",
-  Goal: "notes",
-  goal: "notes",
-  Notes: "notes",
-  notes: "notes",
-  Description: "notes",
-  Area: "area",
-  area: "area",
+const COMMON_FIELDS: Record<string, string[]> = {
+  title: ["Title", "Project Name", "project_name"],
+  id: ["Things UUID", "things_uuid", "UUID"],
+  notes: ["Goal", "goal", "Notes", "notes", "Description"],
+  area: ["Area", "area"],
+  status: ["Status", "status"],
 };
 
 const HELP = `Usage: prjsync map [options]
@@ -194,13 +186,14 @@ async function generateMappings(
   config: Config,
 ): Promise<void> {
   const { fields } = await session.openTable(session.resolve(config));
-  const found = Object.entries(AUTO_MAPPINGS).filter(([field]) =>
-    fields.includes(field),
-  );
+  const found = Object.entries(COMMON_FIELDS).flatMap(([property, names]) => {
+    const field = names.find((name) => fields.includes(name));
+    return field === undefined ? [] : [[field, property]];
+  });
   await saveMappings(
     session,
     config,
-    Object.fromEntries(found),
+    Object.fromEntries(found) as FieldMappings,
     "✓ Project field mappings generated",
   );
 }

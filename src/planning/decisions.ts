@@ -1,10 +1,10 @@
 import type { OpenProject } from "../things/projects.ts";
 import { NO_CHANGES, planChanges, untitledIssue } from "./changes.ts";
-import type { SyncedText } from "./input.ts";
+import type { SyncedTexts } from "./input.ts";
 import { raiseIssue } from "./issues.ts";
 import type { MappedFields } from "./mapping.ts";
 import type { Match } from "./matching.ts";
-import type { Issue, ProjectDecision } from "./plan.ts";
+import type { Issue, ProjectDecision, Texts } from "./plan.ts";
 import type { SyncRecord } from "./records.ts";
 import { isSameText } from "./texts.ts";
 
@@ -22,7 +22,7 @@ export function decide(
   project: OpenProject,
   match: Match,
   fields: MappedFields,
-  lastSynced: SyncedText[],
+  lastSynced: SyncedTexts[],
 ): Decided {
   switch (match.decision) {
     case "ignored":
@@ -57,7 +57,7 @@ export function decide(
         match.decision,
         match.record,
         fields,
-        findSyncedText(lastSynced, project, match.record),
+        findSyncedTexts(lastSynced, project, match.record),
       );
   }
 }
@@ -85,7 +85,7 @@ function withChanges(
   decision: "create" | "link" | "update",
   record: SyncRecord | null,
   fields: MappedFields,
-  lastSynced?: string,
+  lastSynced?: Texts,
 ): Decided {
   const { changes, issues } = planChanges(project, record, fields, lastSynced);
   const hasChanges =
@@ -109,17 +109,18 @@ function raiseUnsureMatch(
     : raiseIssue({ kind, ...about });
 }
 
-function findSyncedText(
-  lastSynced: SyncedText[],
+function findSyncedTexts(
+  lastSynced: SyncedTexts[],
   project: OpenProject,
   { ref }: SyncRecord,
-): string | undefined {
-  const [first, ...others] = lastSynced
-    .filter(
-      ({ projectId, recordId }) =>
-        projectId === project.id && String(recordId) === String(ref.id),
-    )
-    .map(({ text }) => text);
-  const isCertain = others.every((text) => isSameText(text, first!));
+): Texts | undefined {
+  const [first, ...others] = lastSynced.filter(
+    ({ projectId, recordId }) =>
+      projectId === project.id && String(recordId) === String(ref.id),
+  );
+  const isCertain = others.every(
+    ({ note, goal }) =>
+      isSameText(note, first!.note) && isSameText(goal, first!.goal),
+  );
   return isCertain ? first : undefined;
 }

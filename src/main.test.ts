@@ -224,7 +224,7 @@ test("help and version need no config", async () => {
   await withTestCli(async ({ run, testHome }) => {
     const help = await run(["--help"]);
     expect(help).toMatchObject({ exitCode: 0, stderr: "" });
-    for (const name of ["config", "map", "status", "test"]) {
+    for (const name of ["config", "map", "status", "sync", "test"]) {
       expect(help.stdout).toContain(`  ${name} `);
       expect((await run([name, "-h"])).stdout).toStartWith(
         `Usage: prjsync ${name}`,
@@ -236,8 +236,12 @@ test("help and version need no config", async () => {
 });
 
 test.each([
-  [[], "Name one of the commands: config, map, status, test"],
-  [["sync"], "Name one of the commands"],
+  [[], "Name one of the commands: config, map, status, sync, test"],
+  [["sink"], "Name one of the commands"],
+  [["sync", "--debug"], "An option is unknown"],
+  [["sync", "--verify"], "An option is unknown"],
+  [["sync", "--fresh"], "An option is unknown"],
+  [["sync", "--uuid"], "An option has no value"],
   [["constructor"], "Name one of the commands"],
   [["test", "SECRET"], "Only one command may be given"],
   [["test", "--SECRET"], "An option is unknown"],

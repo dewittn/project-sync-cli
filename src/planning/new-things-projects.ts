@@ -26,9 +26,11 @@ export function planNewThingsProjects(
   thingsAreas: string[],
   fields: MappedFields,
   ignoredRecords: RecordId[],
+  recordsInDoubt: RecordId[],
   { similarityThreshold, maxNewThingsProjects }: PlanningLimits,
 ): Outcome {
   const ignored = new Set(ignoredRecords.map(String));
+  const inDoubt = new Set(recordsInDoubt.map(String));
   const isIgnored = ({ ref }: SyncRecord) => ignored.has(String(ref.id));
   const unlinked = pairs.titled
     .map(({ record }) => record)
@@ -36,7 +38,9 @@ export function planNewThingsProjects(
   const areas = new Set(thingsAreas.map((area) => area.trim()));
 
   const considered = unlinked
-    .filter((record) => !isIgnored(record))
+    .filter(
+      (record) => !isIgnored(record) && !inDoubt.has(String(record.ref.id)),
+    )
     .map((record) => ({
       record,
       hold: findHold(
@@ -145,7 +149,7 @@ function toNewProject(
     list: listFor(ref.status),
     statusTag: ref.status,
     linkField: fields.id.title,
-    syncedText: fields.notes ? notes : null,
+    texts: fields.notes ? { note: notes, goal: held.notes ?? "" } : null,
     why: "The record is active, and nothing in Things has its title, or is without a record and has a similar one.",
   };
 }

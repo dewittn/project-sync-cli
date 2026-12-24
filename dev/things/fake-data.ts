@@ -19,6 +19,7 @@ export type Faults = {
   silentOn?: string;
   ignoredFields?: string[];
   trimsNotes?: boolean;
+  joinsParagraphs?: boolean;
   overrides?: Record<string, unknown>;
   failsAfter?: string;
   reversesItems?: boolean;

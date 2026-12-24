@@ -15,22 +15,22 @@ const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 1000;
 const MAX_RECORDS_PER_CALL = 100;
 
-export function startFakeNocoDb(token: string, table: FakeTable) {
+export function openFakeNocoDb(
+  token: string,
+  table: FakeTable,
+): (request: Request) => Promise<Response> {
   const fake = new FakeNocoDb(token, table);
-  return Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      const { status, body } = await fake.answer(request);
-      return Response.json(body, { status });
-    },
-  });
+  return async (request) => {
+    const { status, body } = await fake.answer(request);
+    return Response.json(body, { status });
+  };
 }
 
 class FakeNocoDb {
   readonly #token: string;
   readonly #table: FakeTable;
   readonly #records: Values[] = [];
+  #created = 0;
 
   constructor(token: string, table: FakeTable) {
     this.#token = token;
@@ -94,6 +94,7 @@ class FakeNocoDb {
           uidt: field.type,
           pk: false,
           system: null,
+          ...(field.options ? { colOptions: { options: field.options } } : {}),
         })),
       ],
     };
@@ -146,10 +147,14 @@ class FakeNocoDb {
       .map((item) => this.#findProblem(method, item))
       .find((problem) => problem);
     if (refusal) return refusal;
-    const written = items.map((item) =>
-      method === "POST" ? this.#create(item) : this.#update(item),
-    );
+    const written = items.map((item) => this.#writeOne(method, item));
     return ok(Array.isArray(body) ? written : written[0]);
+  }
+
+  #writeOne(method: string, item: Values): Values {
+    if (method === "POST") return this.#create(item);
+    if (method === "DELETE") return this.#delete(item);
+    return this.#update(item);
   }
 
   #byTitle(item: Values): Values {
@@ -169,7 +174,7 @@ class FakeNocoDb {
     const id = String(item[PRIMARY_KEY] ?? "unknown");
     if (method === "PATCH" && item[PRIMARY_KEY] && !isNumeric(id))
       return invalidKey(id);
-    if (method === "PATCH" && !this.#find(id)) return missingRecord(id);
+    if (method !== "POST" && !this.#find(id)) return missingRecord(id);
     for (const { title, type, options } of this.#table.fields) {
       const value = item[title];
       const allowed = options?.map((option) => option.title);
@@ -192,7 +197,7 @@ class FakeNocoDb {
 
   #create(item: Values): Values {
     const record: Values = {
-      [PRIMARY_KEY]: this.#records.length + 1,
+      [PRIMARY_KEY]: ++this.#created,
       CreatedAt: now(),
       UpdatedAt: null,
     };
@@ -208,6 +213,12 @@ class FakeNocoDb {
       if (item[title] !== undefined)
         record[title] = toStored(type, item[title]);
     record.UpdatedAt = now();
+    return { [PRIMARY_KEY]: item[PRIMARY_KEY] };
+  }
+
+  #delete(item: Values): Values {
+    const record = this.#find(String(item[PRIMARY_KEY]))!;
+    this.#records.splice(this.#records.indexOf(record), 1);
     return { [PRIMARY_KEY]: item[PRIMARY_KEY] };
   }
 

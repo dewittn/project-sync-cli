@@ -13,7 +13,7 @@ import {
 import type { PlanningInput } from "./input.ts";
 import { makePlan } from "./make-plan.ts";
 import type { Plan } from "./plan.ts";
-import { cleanText, isSameText } from "./texts.ts";
+import { cleanText, haveSameWords, isSameText } from "./texts.ts";
 
 const SEED = 20261224;
 const RUNS = 4000;
@@ -99,15 +99,17 @@ test.each(SAVED_NOTES.map((save, index) => [index, save] as const))(
   },
 );
 
-test("a note that Things rewrites on saving is copied back once, and never merged", () => {
-  const rewrite: SaveText = (text) => text.replaceAll("- ", "* ");
-  for (const { input, plan } of generated) {
-    const once = applyPlan(input, plan, rewrite);
-    const second = makePlan(once);
-    expect(countWrites(second).merges).toEqual([]);
-    const twice = applyPlan(once, second, rewrite);
-    expect(countWrites(makePlan(twice)).changed).toEqual([]);
-  }
+test("One side saved the text differently: a note that Things rewrites on saving is never copied back or merged", () => {
+  const rewrites: SaveText[] = [
+    (text) => text.replaceAll("- ", "* "),
+    (text) => text.slice(0, 8),
+  ];
+  for (const rewrite of rewrites)
+    for (const { input, plan } of generated) {
+      const next = makePlan(applyPlan(input, plan, rewrite));
+      expect(countWrites(next).merges).toEqual([]);
+      expect(countWrites(next).changed).toEqual([]);
+    }
 });
 
 function endStateOf(input: PlanningInput) {
@@ -144,7 +146,7 @@ test("a run stopped after any part of its plan, and planned again, ends like a c
                 : [],
             note: isDone() ? decided.note : null,
             tags: isDone() ? decided.tags : null,
-            syncedText: null,
+            texts: null,
           })),
         newThingsProjects: plan.newThingsProjects.filter(isDone),
       };
@@ -301,24 +303,25 @@ test("no Goal and no note loses text that the other side does not get", () => {
         note: input.things.open.find(({ id }) => id === project.id)!.notes,
         goal: record ? String(rowOf(input, record.id).Goal ?? "") : "",
       };
-      const wasSynced = (text: string) =>
+      const wasSynced = (side: "note" | "goal") =>
         input.lastSynced.some(
           (pair) =>
             pair.projectId === project.id &&
             pair.recordId === record?.id &&
-            isSameText(pair.text, text),
+            isSameText(pair[side], before[side]),
         );
       const goal = recordChanges.find(({ property }) => property === "notes");
-      for (const [old, to] of [
-        [before.goal, goal?.to],
-        [before.note, note?.to],
-      ]) {
-        if (to === undefined || !cleanText(old!)) continue;
+      for (const [side, to] of [
+        ["goal", goal?.to],
+        ["note", note?.to],
+      ] as const) {
+        const old = before[side];
+        if (to === undefined || !cleanText(old)) continue;
         expect(cleanText(to)).not.toBe("");
         const isKept = to
           .normalize("NFC")
-          .includes(cleanText(old!).normalize("NFC"));
-        expect(isKept || wasSynced(old!)).toBeTrue();
+          .includes(cleanText(old).normalize("NFC"));
+        expect(isKept || wasSynced(side) || haveSameWords(old, to)).toBeTrue();
       }
     }
 });

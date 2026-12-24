@@ -1,5 +1,5 @@
 import { ThingsError } from "./errors.ts";
-import type { McpSession } from "./mcp-session.ts";
+import type { ToolCaller } from "./mcp-session.ts";
 import { isObject, isText, type JsonObject } from "./values.ts";
 
 export type ThingsItem = {
@@ -15,7 +15,7 @@ export type FindItemsFilter = {
 };
 
 export async function findAllItems(
-  session: McpSession,
+  session: ToolCaller,
   filter: FindItemsFilter,
 ): Promise<ThingsItem[]> {
   const found = new Map<string, ThingsItem>();

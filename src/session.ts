@@ -10,7 +10,10 @@ import {
   type SettingFlags,
   type Settings,
 } from "./settings/settings.ts";
+import { DECISIONS_FILE, DecisionsFolder } from "./home/decisions-folder.ts";
 import { Things } from "./things/things.ts";
+
+type DecisionsText = { file: string; text: string };
 
 export class Session {
   readonly home: Home;
@@ -40,6 +43,17 @@ export class Session {
       this.report.progress(message),
     );
     return Table.open(nocodb, tableId);
+  }
+
+  async readDecisions({ decisionsFolder }: Settings): Promise<DecisionsText> {
+    if (!decisionsFolder)
+      throw missing("decisions folder", "--decisions-folder <folder>");
+    const decisions = await DecisionsFolder.open(decisionsFolder);
+    const text = await decisions.read();
+    if (text !== undefined) return { file: decisions.file, text };
+    throw new Failure(
+      `There is no ${DECISIONS_FILE} in ${decisions.folder}. Make it with \`prjsync config --decisions-folder <folder>\`.`,
+    );
   }
 
   openThings(): Promise<Things> {

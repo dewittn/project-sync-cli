@@ -54,6 +54,7 @@ test("a wrong status tag is replaced in one call and the others stay", async () 
       ok: true,
       id: EXACT,
       alsoChanged: [],
+      notes: project.notes,
       shownAfterMs: expect.any(Number),
     });
     expect((await projectOf(fake, EXACT)).tags.toSorted()).toEqual([
@@ -217,7 +218,12 @@ test("a note that is right already is not written", async () => {
   await withFakeThings({}, async (fake) => {
     const project = await projectOf(fake, EXACT);
     const result = await fake.things.writeNote(project, project.notes);
-    expect(result).toEqual({ ok: true, id: EXACT, alsoChanged: [] });
+    expect(result).toEqual({
+      ok: true,
+      id: EXACT,
+      alsoChanged: [],
+      notes: project.notes,
+    });
     expect(await changesIn(fake)).toEqual([]);
   });
 });
@@ -242,7 +248,7 @@ test("a new project is created in one call and returned once it reads back", asy
       title,
       notes,
       area,
-      tags: [status],
+      tags: [status!],
     });
     expect(await changesIn(fake)).toEqual([
       [
@@ -347,9 +353,9 @@ test.each([
   await withFakeThings({ faults }, async (fake) => {
     const announced: string[] = [];
     const before = await projectOf(fake, EXACT);
-    const result = await fake.things.createProject(NEW, (id) =>
-      announced.push(id),
-    );
+    const result = await fake.things.createProject(NEW, {
+      onCreated: (id) => void announced.push(id),
+    });
     expect(result).toMatchObject({ ok: true, id: announced[0] });
     expect(announced).not.toContain(EXACT);
     expect(await projectOf(fake, announced[0]!)).toMatchObject({
@@ -369,9 +375,9 @@ test.each([
     const faults = { answer: { assignedIDs } };
     await withFakeThings({ faults }, async ({ things }) => {
       const announced: string[] = [];
-      const result = await things.createProject(NEW, (id) =>
-        announced.push(id),
-      );
+      const result = await things.createProject(NEW, {
+        onCreated: (id) => void announced.push(id),
+      });
       expect(messageOf(result)).toContain(message);
       expect(result).toMatchObject({
         failure: { written: "maybe", id: undefined },
@@ -385,9 +391,9 @@ test("the id of a new project is announced before it is confirmed", async () => 
   const faults = { ignoredFields: ["notes"] };
   await withFakeThings({ faults }, async (fake) => {
     const announced: string[] = [];
-    const result = await fake.things.createProject(NEW, (id) =>
-      announced.push(id),
-    );
+    const result = await fake.things.createProject(NEW, {
+      onCreated: (id) => void announced.push(id),
+    });
     expect(result).toMatchObject({ ok: false, failure: { id: announced[0] } });
   });
 });
@@ -478,5 +484,64 @@ test("a write that reads back wrong and changed another item is a failure that n
     const result = await fake.things.writeNote(project, "New. ");
     expect(result).toMatchObject({ failure: { written: "yes" } });
     expect(messageOf(result)).toMatch(/reads back differently.*to-do other/);
+  });
+});
+
+test("the values in Things right before a change are handed over before it is sent", async () => {
+  await withFakeThings({}, async (fake) => {
+    const project = { ...(await projectOf(fake, EXACT)), tags: ["Backlog"] };
+    const seen: unknown[] = [];
+    const note = async (old: unknown, next: unknown) => {
+      seen.push([old, next, (await changesIn(fake)).length]);
+    };
+    await fake.things.setStatusTag(project, "On Deck", STATUSES, note);
+    await fake.things.writeNote(project, "New text.", note);
+    expect(seen).toEqual([
+      [["Backlog", "Outdoors"], ["Outdoors", "On Deck"], 0],
+      [project.notes, "New text.", 1],
+    ]);
+  });
+});
+
+test("nothing is sent when handing over the old values fails", async () => {
+  await withFakeThings({}, async (fake) => {
+    const project = await projectOf(fake, EXACT);
+    const full = () => Promise.reject(new Error("the disk is full"));
+    for (const write of [
+      () => fake.things.setStatusTag(project, "On Deck", STATUSES, full),
+      () => fake.things.writeNote(project, "New text.", full),
+      () => fake.things.createProject(NEW, { beforeWrite: full }),
+    ])
+      await expect(write()).rejects.toThrow("the disk is full");
+    expect(await changesIn(fake)).toEqual([]);
+  });
+});
+
+test.each(["completed", "canceled", "repeating", "trashed"])(
+  "a project that is %s is not changed",
+  async (name) => {
+    await withFakeThings({}, async (fake) => {
+      const project = { id: idOfCase(name), title: name, notes: "", tags: [] };
+      const result = await fake.things.setStatusTag(
+        project,
+        "On Deck",
+        STATUSES,
+      );
+      expect(result).toMatchObject({ ok: false, failure: { written: "no" } });
+      expect(await changesIn(fake)).toEqual([]);
+    });
+  },
+);
+
+test("the projects created since a moment are found, whatever their state", async () => {
+  await withFakeThings({}, async ({ things }) => {
+    const start = new Date(Date.now() - 2_000);
+    expect(await things.readCreatedSince(start)).toEqual([]);
+    await things.createProject(NEW);
+    expect(await things.readCreatedSince(start)).toMatchObject([
+      { title: NEW.title, area: NEW.area },
+    ]);
+    const all = await things.readCreatedSince(new Date(0));
+    expect(all.map(({ id }) => id)).toContain(idOfCase("completed"));
   });
 });

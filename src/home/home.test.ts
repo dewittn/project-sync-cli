@@ -92,3 +92,31 @@ test("a file that cannot be read or written is named with the cause", async () =
     expect(await readdir(dir)).toEqual(["config.json"]);
   });
 });
+
+test("a durable line is added at the end, and a cut-off one can be taken away", async () => {
+  await withScratchDir(async (dir) => {
+    const home = await Home.open(join(dir, "home"));
+    await home.appendDurably("journal.jsonl", "é1\n");
+    await home.appendDurably("journal.jsonl", "é2");
+    expect(await modeOf(join(home.folder, "journal.jsonl"))).toBe(0o600);
+    expect(await home.read("journal.jsonl")).toBe("é1\né2");
+    await home.shorten("journal.jsonl", 4);
+    expect(await home.read("journal.jsonl")).toBe("é1\n");
+  });
+});
+
+test("only one can hold a lock, and it is free again after its release", async () => {
+  await withScratchDir(async (dir) => {
+    const first = await Home.open(dir);
+    const second = await Home.open(dir);
+    const lock = await first.lock("sync.lock");
+    await lock!.describe("a long description\n");
+    await lock!.describe("short\n");
+    expect(await second.lock("sync.lock")).toBeUndefined();
+    expect(await second.read("sync.lock")).toBe("short\n");
+    await lock!.release();
+    const next = await second.lock("sync.lock");
+    expect(next).toBeDefined();
+    await next!.release();
+  });
+});

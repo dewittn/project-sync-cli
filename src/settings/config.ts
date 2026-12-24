@@ -15,6 +15,7 @@ export type Config = {
   fieldMappings: FieldMappings;
   similarityThreshold?: number;
   maxNewThingsProjects?: number;
+  decisionsFolder?: string;
   otherKeys: Record<string, unknown>;
 };
 
@@ -41,6 +42,7 @@ export async function loadConfigIfAny(home: Home): Promise<Config | undefined> {
     fieldMappings = {},
     similarityThreshold,
     maxNewThingsProjects,
+    decisionsFolder,
     ...rest
   } = values;
   for (const [key, value] of Object.entries({
@@ -48,6 +50,7 @@ export async function loadConfigIfAny(home: Home): Promise<Config | undefined> {
     nocodbToken,
     projectName,
     tableId,
+    decisionsFolder,
   })) {
     if (value !== undefined && typeof value !== "string")
       throw unusable(home, `"${key}" is not text`);
@@ -70,6 +73,7 @@ export async function loadConfigIfAny(home: Home): Promise<Config | undefined> {
     fieldMappings,
     similarityThreshold,
     maxNewThingsProjects,
+    decisionsFolder: decisionsFolder as string | undefined,
     otherKeys: Object.fromEntries(
       Object.entries(rest).filter(([key]) => !DROPPED_KEYS.includes(key)),
     ),

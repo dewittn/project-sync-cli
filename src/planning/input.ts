@@ -1,6 +1,6 @@
 import type { FieldMappings } from "../settings/config.ts";
 import type { ThingsProjects } from "../things/projects.ts";
-import type { RecordId } from "./plan.ts";
+import type { RecordId, Texts } from "./plan.ts";
 
 export type TableField = { title: string; type: string; options?: string[] };
 
@@ -14,11 +14,7 @@ export function holdsMany({ type }: TableField): boolean {
   return type === "MultiSelect";
 }
 
-export type SyncedText = {
-  projectId: string;
-  recordId: RecordId;
-  text: string;
-};
+export type SyncedTexts = Texts & { projectId: string; recordId: RecordId };
 
 export type IgnoreList = { projects: string[]; records: RecordId[] };
 
@@ -33,6 +29,7 @@ export type PlanningInput = {
   records: Record<string, unknown>[];
   fieldMappings: FieldMappings;
   ignored: IgnoreList;
-  lastSynced: SyncedText[];
+  recordsInDoubt: RecordId[];
+  lastSynced: SyncedTexts[];
   limits: PlanningLimits;
 };

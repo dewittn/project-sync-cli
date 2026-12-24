@@ -17,6 +17,7 @@ export type Settings = {
   fieldMappings: FieldMappings;
   similarityThreshold: number;
   maxNewThingsProjects: number;
+  decisionsFolder?: string;
 };
 
 export const DEFAULT_SIMILARITY_THRESHOLD = 0.4;
@@ -60,6 +61,7 @@ export function resolveSettings(
       config.similarityThreshold ?? DEFAULT_SIMILARITY_THRESHOLD,
     maxNewThingsProjects:
       config.maxNewThingsProjects ?? DEFAULT_MAX_NEW_THINGS_PROJECTS,
+    decisionsFolder: config.decisionsFolder,
   };
   refuseTokenInSettings(settings);
   return settings;
@@ -70,11 +72,13 @@ export function refuseTokenInSettings({
   nocodbUrl = "",
   projectName = "",
   tableId = "",
+  decisionsFolder = "",
 }: Partial<Settings>): void {
   const shown = {
     "NocoDB address": nocodbUrl,
     "base name": projectName,
     "table ID": tableId,
+    "decisions folder": decisionsFolder,
   };
   for (const [name, value] of Object.entries(shown))
     if (nocodbToken?.hasPieceIn(value, PASTED_LENGTH))

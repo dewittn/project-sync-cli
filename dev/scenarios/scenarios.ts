@@ -48,6 +48,7 @@ export const AREAS = {
 };
 
 export const TAGS = {
+  "Potential Projects": "TagPotentiaLxYzQwErTyU",
   Backlog: "TagBackLogxYzQwErTyUpA",
   "On Deck": "TagonDeckxYzQwErTyUpAs",
   "2) Stones": "TagStonesxYzQwErTyUpAs",

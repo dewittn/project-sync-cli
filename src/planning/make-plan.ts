@@ -9,11 +9,13 @@ import { planNewThingsProjects } from "./new-things-projects.ts";
 import { compareText } from "./order.ts";
 import type {
   ClosedRecordEntry,
+  DifferentTextsEntry,
   IgnoredEntry,
   Plan,
   ProjectDecision,
 } from "./plan.ts";
 import { readRecords } from "./records.ts";
+import { haveSameWords } from "./texts.ts";
 
 export function makePlan(input: PlanningInput): Plan {
   const { things, ignored, limits, lastSynced } = input;
@@ -41,6 +43,7 @@ export function makePlan(input: PlanningInput): Plan {
     things.areas,
     fields,
     ignored.records,
+    input.recordsInDoubt,
     limits,
   );
   const closed = reviewClosedProjects(records, things, ignored, fields);
@@ -54,6 +57,7 @@ export function makePlan(input: PlanningInput): Plan {
       closedRecords: projects.flatMap(toClosedRecordEntry),
       goneProjects: closed.goneProjects,
       heldBack: creations.heldBack,
+      differentTexts: projects.flatMap(toDifferentTextsEntry),
       ignored: [
         ...projects.flatMap(toIgnoredEntry),
         ...closed.ignored,
@@ -66,6 +70,17 @@ export function makePlan(input: PlanningInput): Plan {
 function toClosedRecordEntry(decided: ProjectDecision): ClosedRecordEntry[] {
   const { decision, project, record, why } = decided;
   return decision === "leave alone" && record ? [{ project, record, why }] : [];
+}
+
+function toDifferentTextsEntry({
+  project,
+  record,
+  texts,
+}: ProjectDecision): DifferentTextsEntry[] {
+  if (!record || !texts || haveSameWords(texts.note, texts.goal)) return [];
+  const why =
+    "The note and the Goal hold different words since the last sync, and neither was edited, so both are left as they are. Make them the same, or edit one of them, and the next sync merges the two.";
+  return [{ project, record, why }];
 }
 
 function toIgnoredEntry(decided: ProjectDecision): IgnoredEntry[] {

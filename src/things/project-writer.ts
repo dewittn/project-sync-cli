@@ -1,26 +1,46 @@
 import type { Written } from "../nocodb/request-error.ts";
 import { NEW_PROJECT_ID } from "./allowed-calls.ts";
 import { NotSentError, ThingsError, WriteFailure } from "./errors.ts";
-import type { McpSession } from "./mcp-session.ts";
+import type { ToolCaller } from "./mcp-session.ts";
+import { normalizeTitle } from "../planning/texts.ts";
 import type { ProjectItem } from "./project-item.ts";
 import type { OpenProject } from "./projects.ts";
-import { readAreas, readProject, readProjectIds } from "./read-projects.ts";
+import { readAreas, readProject, readTitles } from "./read-projects.ts";
 import { haveSameTags, withStatusTag } from "./status-tags.ts";
 import { isObject, isText, type JsonObject } from "./values.ts";
 
 const RETRY_DELAYS_MS = [0, 200, 500, 1_000, 2_000, 4_000];
+const NOT_WRITABLE: Partial<Record<ProjectItem["state"], string>> = {
+  trashed: "the project is in the Trash",
+  repeating: "the project repeats",
+  completed: "the project is completed",
+  canceled: "the project is canceled",
+};
 
 export type NewProject = {
   title: string;
   notes: string;
   area: string | null;
   list: "anytime" | "someday";
-  status: string;
+  status: string | null;
+};
+
+export type BeforeWrite<T> = (old: T, next: T) => Promise<void>;
+
+export type CreationSteps = {
+  beforeWrite?: () => Promise<void>;
+  onCreated?: (id: string) => Promise<void> | void;
 };
 
 export type WriteResult =
-  | { ok: true; id: string; alsoChanged: string[]; shownAfterMs?: number }
-  | { ok: false; failure: WriteFailure };
+  | {
+      ok: true;
+      id: string;
+      alsoChanged: string[];
+      notes?: string;
+      shownAfterMs?: number;
+    }
+  | { ok: false; failure: WriteFailure; notes?: string };
 
 type Subject = { what: string; title: string; id?: string };
 type Problem = { reason: string; written: Written };
@@ -35,27 +55,30 @@ type Sent = {
 class FailedWriteError extends Error {
   readonly written: Written;
   readonly id: string | undefined;
+  readonly notes: string | undefined;
 
-  constructor({ reason, written }: Problem, id?: string) {
+  constructor({ reason, written }: Problem, id?: string, notes?: string) {
     super(reason);
     this.written = written;
     this.id = id;
+    this.notes = notes;
   }
 }
 
 export class ProjectWriter {
-  readonly #session: McpSession;
+  readonly #session: ToolCaller;
   readonly #retryDelaysMs: readonly number[];
 
-  constructor(session: McpSession, retryDelaysMs = RETRY_DELAYS_MS) {
+  constructor(session: ToolCaller, retryDelaysMs = RETRY_DELAYS_MS) {
     this.#session = session;
     this.#retryDelaysMs = retryDelaysMs;
   }
 
   setStatusTag(
     { id, title, tags }: Pick<OpenProject, "id" | "title" | "tags">,
-    status: string,
+    status: string | null,
     statuses: readonly string[],
+    beforeWrite: BeforeWrite<string[]> = nothing,
   ): Promise<WriteResult> {
     const subject = { what: "Setting the status tag of", title, id };
     return attempt(subject, async () => {
@@ -65,6 +88,7 @@ export class ProjectWriter {
       const wanted = withStatusTag(current.tags, status, statuses);
       if (haveSameTags(current.tags, wanted))
         return { ok: true, id, alsoChanged: [] };
+      await beforeWrite(current.tags, wanted);
       return this.#update(id, { tags: wanted }, (found) =>
         haveSameTags(found.tags, wanted) ? undefined : notShown(),
       );
@@ -74,13 +98,16 @@ export class ProjectWriter {
   writeNote(
     { id, title, notes }: Pick<OpenProject, "id" | "title" | "notes">,
     text: string,
+    beforeWrite: BeforeWrite<string> = nothing,
   ): Promise<WriteResult> {
     const subject = { what: "Writing the note of", title, id };
     return attempt(subject, async () => {
       const current = await this.#readBeforeWrite(id);
       if (current.notes !== notes)
         throw new NotSentError("the note has changed since it was read");
-      if (current.notes === text) return { ok: true, id, alsoChanged: [] };
+      if (current.notes === text)
+        return { ok: true, id, alsoChanged: [], notes: text };
+      await beforeWrite(current.notes, text);
       return this.#update(id, { notes: text }, (found) => {
         if (found.notes === text) return undefined;
         if (found.notes === notes) return notShown();
@@ -91,12 +118,18 @@ export class ProjectWriter {
 
   createProject(
     project: NewProject,
-    onCreated: (id: string) => void = () => {},
+    { beforeWrite = nothing, onCreated = nothing }: CreationSteps = {},
   ): Promise<WriteResult> {
     const { title, notes, area, list, status } = project;
     return attempt({ what: "Creating", title }, async () => {
       const areaId = area === null ? null : await this.#findAreaId(area);
-      const idsBefore = await readProjectIds(this.#session);
+      const titlesBefore = await readTitles(this.#session);
+      const wanted = normalizeTitle(title);
+      if (
+        [...titlesBefore.values()].some((one) => normalizeTitle(one) === wanted)
+      )
+        throw new NotSentError("Things already has a project with this title");
+      await beforeWrite();
       const sent = await this.#change({
         type: "project",
         operation: "create",
@@ -104,13 +137,13 @@ export class ProjectWriter {
         attributes: {
           title,
           when: list,
-          tags: [status],
+          tags: status === null ? [] : [status],
           ...(notes === "" ? {} : { notes }),
           ...(areaId === null ? {} : { "area-id": areaId }),
         },
       });
       const id = newIdIn(sent.answer);
-      if (id === undefined || idsBefore.has(id))
+      if (id === undefined || titlesBefore.has(id))
         throw new FailedWriteError({
           reason: joined(
             sent.unclear ?? describeWrongId(id),
@@ -118,7 +151,7 @@ export class ProjectWriter {
           ),
           written: "maybe",
         });
-      onCreated(id);
+      await onCreated(id);
       return this.#confirm(id, sent, (found) => {
         const wrong = findDifferences(found, project, areaId);
         if (wrong.length === 0) return undefined;
@@ -131,10 +164,8 @@ export class ProjectWriter {
   async #readBeforeWrite(id: string): Promise<ProjectItem> {
     const current = await readProject(this.#session, id);
     if (!current) throw new NotSentError("the project is no longer there");
-    if (current.state === "trashed")
-      throw new NotSentError("the project is in the Trash");
-    if (current.state === "repeating")
-      throw new NotSentError("the project repeats");
+    const problem = NOT_WRITABLE[current.state];
+    if (problem) throw new NotSentError(problem);
     return current;
   }
 
@@ -179,6 +210,7 @@ export class ProjectWriter {
     findProblem: FindProblem,
   ): Promise<WriteResult> {
     let problem = notShown();
+    let notes: string | undefined;
     for (const delay of this.#retryDelaysMs) {
       await new Promise((resolve) => setTimeout(resolve, delay));
       const found = await this.#readBack(id);
@@ -186,10 +218,11 @@ export class ProjectWriter {
         problem = { reason: found.message, written: "maybe" };
         break;
       }
+      notes = found?.notes;
       const remaining = found ? findProblem(found) : notShown();
       if (!remaining) {
         const shownAfterMs = Math.round(performance.now() - sentAt);
-        return { ok: true, id, alsoChanged, shownAfterMs };
+        return { ok: true, id, alsoChanged, notes, shownAfterMs };
       }
       problem = remaining;
     }
@@ -199,7 +232,7 @@ export class ProjectWriter {
       ...describeOthers(alsoChanged),
     );
     const written = unclear ? "maybe" : problem.written;
-    throw new FailedWriteError({ reason, written }, id);
+    throw new FailedWriteError({ reason, written }, id, notes);
   }
 
   async #readBack(id: string): Promise<ProjectItem | ThingsError | undefined> {
@@ -212,6 +245,8 @@ export class ProjectWriter {
   }
 }
 
+async function nothing(): Promise<void> {}
+
 async function attempt(
   subject: Subject,
   write: () => Promise<WriteResult>,
@@ -220,8 +255,8 @@ async function attempt(
     return await write();
   } catch (error) {
     if (error instanceof FailedWriteError) {
-      const { message: reason, written, id } = error;
-      return failed({ id, ...subject, reason, written });
+      const { message: reason, written, id, notes } = error;
+      return { ...failed({ id, ...subject, reason, written }), notes };
     }
     if (!(error instanceof ThingsError)) throw error;
     return failed({ ...subject, reason: error.message, written: "no" });
@@ -289,7 +324,7 @@ function findDifferences(
     note: found.notes === notes,
     area: found.areaId === areaId,
     list: found.list === list,
-    "status tag": haveSameTags(found.tags, [status]),
+    "status tag": haveSameTags(found.tags, status === null ? [] : [status]),
     state: found.state === "open",
   };
   return Object.keys(isSame).filter((name) => !isSame[name]);

@@ -75,7 +75,7 @@ function stateOf(attributes: ThingsItem["attributes"]): State {
   return attributes.canceled ? "canceled" : "open";
 }
 
-function isDateTime(value: unknown): boolean {
+export function isDateTime(value: unknown): value is string {
   const day = isText(value) ? DATE_TIME.exec(value)?.[1] : undefined;
   if (!day) return false;
   const time = Date.parse(`${day}T00:00:00Z`);

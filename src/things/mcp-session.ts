@@ -40,6 +40,8 @@ export type SessionOptions = {
   progress?: (message: string) => void;
 };
 
+export type ToolCaller = Pick<McpSession, "callTool">;
+
 export class McpSession {
   readonly #server: ServerProcess;
   readonly #isChecked: boolean;

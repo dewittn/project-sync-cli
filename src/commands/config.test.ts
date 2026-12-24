@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { withTestCli, writeConfig } from "../../dev/cli/test-cli.ts";
 
@@ -232,5 +232,29 @@ test("--reset asks first, and repairs a config that cannot be read", async () =>
 test("without options it prints its help and saves nothing", async () => {
   await withTestCli(async ({ run }) => {
     expect((await run(["config"])).stdout).toStartWith("Usage: prjsync config");
+  });
+});
+
+test("--decisions-folder saves the folder and makes the file once", async () => {
+  await withTestCli(async ({ run, testHome }) => {
+    const folder = join(testHome, "decisions");
+    const missing = await run(["config", "--decisions-folder", folder]);
+    expect(missing).toMatchObject({ exitCode: 1, stdout: "" });
+    expect(missing.stderr).toContain("is not there. Make it");
+    const relative = await run(["config", "--decisions-folder", "decisions"]);
+    expect(relative.stderr).toContain("must be an absolute path");
+
+    await mkdir(folder, { recursive: true });
+    const args = ["config", "--decisions-folder", folder];
+    expect((await run(args)).exitCode).toBe(0);
+    expect(await readConfig(testHome)).toMatchObject({
+      decisionsFolder: folder,
+    });
+    const file = join(folder, "prjsync-decisions.md");
+    expect(await readFile(file, "utf8")).toContain("## Ignored projects\n");
+    await writeFile(file, "mine");
+    expect((await run(args)).exitCode).toBe(0);
+    expect(await readFile(file, "utf8")).toBe("mine");
+    expect((await run(["config", "--show"])).stdout).toContain(folder);
   });
 });

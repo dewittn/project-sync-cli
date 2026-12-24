@@ -10,6 +10,7 @@ import {
 } from "../../dev/planning/planning-data.ts";
 import type { OpenProject } from "../things/projects.ts";
 import { makePlan } from "./make-plan.ts";
+import type { Texts } from "./plan.ts";
 
 const TITLE = "Build a cedar birdhouse";
 const plan = (overrides: PlanningOverrides) =>
@@ -18,15 +19,21 @@ const plan = (overrides: PlanningOverrides) =>
 function planLinked(
   project: Partial<OpenProject>,
   record: Record<string, unknown>,
-  lastText?: string,
+  last?: string | Texts,
 ) {
   const { projects, issues } = plan({
     open: [openProject("P1", TITLE, { tags: ["Backlog"], ...project })],
     records: [tableRecord(1, TITLE, { "Things UUID": "P1", ...record })],
     lastSynced:
-      lastText === undefined
+      last === undefined
         ? []
-        : [{ projectId: "P1", recordId: 1, text: lastText }],
+        : [
+            {
+              projectId: "P1",
+              recordId: 1,
+              ...(typeof last === "string" ? { note: last, goal: last } : last),
+            },
+          ],
   });
   const { recordChanges, ...decision } = projects[0]!;
   const written = recordChanges.map(({ field, to }) => [field, to]);
@@ -121,7 +128,7 @@ test("fields that are not mapped are not written", () => {
   expect(projects[0]).toMatchObject({
     recordChanges: [{ field: "Things UUID" }],
     note: null,
-    syncedText: null,
+    texts: null,
   });
   expect(issues).toEqual([]);
 });
@@ -267,7 +274,7 @@ test("both hold different text: one merged text goes to both, the note first, an
     expect(result).toMatchObject({
       written: [["Goal", merged]],
       note: { from: "From Things.\n", to: merged },
-      syncedText: merged,
+      texts: { note: merged, goal: merged },
       issues: [
         {
           kind: "notes_merged",
@@ -285,9 +292,12 @@ test("first linked with different text: it is merged, whatever other pairs held"
   const { projects, issues } = plan({
     open: [openProject("P1", TITLE, { notes: "A" })],
     records: [tableRecord(1, TITLE, { Goal: "B" })],
-    lastSynced: [{ projectId: "P1", recordId: 2, text: "B" }],
+    lastSynced: [{ projectId: "P1", recordId: 2, note: "B", goal: "B" }],
   });
-  expect(projects[0]).toMatchObject({ decision: "link", syncedText: "A\n\nB" });
+  expect(projects[0]).toMatchObject({
+    decision: "link",
+    texts: { note: "A\n\nB", goal: "A\n\nB" },
+  });
   expect(issues).toMatchObject([{ kind: "notes_merged" }]);
 });
 
@@ -304,7 +314,6 @@ test.each([
   ["Budget 5", "Budget 500"],
   ["Budget 5", "Budget 5.50 each"],
   ["Budget 5", "Budget 5% of it"],
-  ["5 boards", "-5 boards"],
   ["Call Al", "Call Alice"],
   ["art", "start"],
   ["Caf", "Cafe\u0301"],
@@ -318,8 +327,9 @@ test.each([
       [short, long],
       [long, short],
     ] as const) {
-      const { syncedText, issues } = planLinked({ notes }, { Goal });
-      expect(syncedText).toBe(`${notes}\n\n${Goal}`);
+      const { texts, issues } = planLinked({ notes }, { Goal });
+      const merged = `${notes}\n\n${Goal}`;
+      expect(texts).toEqual({ note: merged, goal: merged });
       expect(issues).toMatchObject([{ kind: "notes_merged" }]);
     }
   },
@@ -337,17 +347,17 @@ test.each([
     [long, short],
   ] as const)
     expect(planLinked({ notes }, { Goal })).toMatchObject({
-      syncedText: long,
+      texts: { note: long, goal: long },
       issues: [],
     });
 });
 
 test("text synced for another record, or remembered in two versions, counts as unknown", () => {
   const known = [
-    [{ projectId: "P1", recordId: 2, text: "B" }],
+    [{ projectId: "P1", recordId: 2, note: "B", goal: "B" }],
     [
-      { projectId: "P1", recordId: 1, text: "A" },
-      { projectId: "P1", recordId: 1, text: "B" },
+      { projectId: "P1", recordId: 1, note: "A", goal: "A" },
+      { projectId: "P1", recordId: 1, note: "B", goal: "B" },
     ],
   ];
   for (const lastSynced of known) {
@@ -358,4 +368,141 @@ test("text synced for another record, or remembered in two versions, counts as u
     });
     expect(issues).toMatchObject([{ kind: "notes_merged" }]);
   }
+});
+
+test("One side saved the text differently: neither side is written while nobody edits, and the report lists it for as long as the words differ", () => {
+  const held = { note: "Six boards.", goal: "Six boa" };
+  const [project, record] = [
+    openProject("P1", TITLE, { notes: held.note, tags: ["Backlog"] }),
+    tableRecord(1, TITLE, { "Things UUID": "P1", Goal: held.goal }),
+  ];
+  const planHeld = (goal: string) =>
+    plan({
+      open: [project],
+      records: [{ ...record, Goal: goal }],
+      lastSynced: [{ projectId: "P1", recordId: 1, note: held.note, goal }],
+    });
+  const { projects, issues, report } = planHeld(held.goal);
+  expect(projects[0]).toMatchObject({
+    decision: "unchanged",
+    recordChanges: [],
+    note: null,
+    texts: held,
+  });
+  expect(issues).toEqual([]);
+  expect(report.differentTexts).toMatchObject([
+    { project: { id: "P1" }, record: { id: 1 } },
+  ]);
+
+  const onlyFormatted = planHeld("* Six  boards");
+  expect(onlyFormatted.projects[0]!.decision).toBe("unchanged");
+  expect(onlyFormatted.report.differentTexts).toEqual([]);
+  expect(planHeld("").projects[0]!.decision).toBe("unchanged");
+});
+
+test("It is edited later: when the words already differed, an edit of either side merges the two and raises it", () => {
+  const held = { note: "Six boards.", goal: "Six boa" };
+  for (const [notes, Goal] of [
+    ["Seven nails.", held.goal],
+    [held.note, "Seven nails."],
+  ] as const) {
+    const merged = `${notes}\n\n${Goal}`;
+    expect(planLinked({ notes }, { Goal }, held)).toMatchObject({
+      texts: { note: merged, goal: merged },
+      issues: [{ kind: "notes_merged", merged }],
+    });
+  }
+});
+
+test("each side is compared with its own earlier text: an edit goes across when only the formatting had differed", () => {
+  const held = { note: "One.\nTwo.", goal: "One.\n\nTwo." };
+  expect(
+    planLinked({ notes: held.note }, { Goal: "Three." }, held),
+  ).toMatchObject({ written: [], note: { to: "Three." }, issues: [] });
+  expect(
+    planLinked({ notes: "Three." }, { Goal: held.goal }, held),
+  ).toMatchObject({ written: [["Goal", "Three."]], note: null, issues: [] });
+});
+
+test("Only the formatting differs: the longer one goes to both sides and no issue is raised", () => {
+  const [short, long] = ["One.\nTwo", "**One.**\n\nTwo."];
+  for (const [notes, Goal] of [
+    [short, long],
+    [long, short],
+  ] as const)
+    expect(planLinked({ notes }, { Goal }, "Zero.")).toMatchObject({
+      texts: { note: long, goal: long },
+      issues: [],
+    });
+});
+
+test.each([
+  ["Buy milk", "- buy milk".replace("b", "B")],
+  ["Buy milk", "> * Buy   milk."],
+  ["Plan\nBuy milk", "# **Plan**\n\n- [Buy] _milk_!"],
+  ["Budget 5 now", "**Budget 5** now"],
+  ["One\nTwo", "One\n\n---\n\nTwo"],
+  ["[x] Paint", "- [X] Paint"],
+  ["He said yes", "He said “yes”…"],
+])(
+  "%j and %j differ only in formatting: the longer one is used",
+  (short, long) => {
+    for (const [notes, Goal] of [
+      [short, long],
+      [long, short],
+    ] as const)
+      expect(planLinked({ notes }, { Goal }, "Zero.")).toMatchObject({
+        texts: { note: long, goal: long },
+        issues: [],
+      });
+  },
+);
+
+test.each([
+  ["1.5 m", "15 m"],
+  ["-5", "5"],
+  ["5 boards", "-5 boards"],
+  ["Costs €50", "Costs $50"],
+  ["☐ Paint", "☑ Paint"],
+  ["- [ ] Paint", "- [x] Paint"],
+  ["- [ ] Paint", "- Paint"],
+  ['Cut 5" off', "Cut 5' off"],
+  ["now here", "nowhere"],
+  ["Paint the shed", "The shed paint"],
+  ["Call AL", "Call Al"],
+  ["a + b", "a b"],
+  ["wood & glue", "wood glue"],
+  ["Rate 5%", "Rate 5"],
+  ["-x", "x"],
+  ["resume", "résumé"],
+  ["**5**", "- 5 -"],
+])(
+  "A number or a mark differs: %j and %j are merged and flagged",
+  (one, other) => {
+    for (const [notes, Goal] of [
+      [one, other],
+      [other, one],
+    ] as const)
+      expect(planLinked({ notes }, { Goal }, "Zero.").issues).toMatchObject([
+        { kind: "notes_merged" },
+      ]);
+  },
+);
+
+test("records in doubt get no project and don't count toward the limit", () => {
+  const records = [1, 2, 3].map((id) =>
+    tableRecord(id, ["Learn chess", "Dig a pond", "Bake rye"][id - 1]!),
+  );
+  const { newThingsProjects, report } = plan({
+    records,
+    recordsInDoubt: ["1"],
+    limits: { maxNewThingsProjects: 2 },
+  });
+  expect(newThingsProjects.map(({ record }) => record.id)).toEqual([2, 3]);
+  expect(report.heldBack).toEqual([]);
+});
+
+test("two texts without any letter or digit are not taken for the same", () => {
+  const { issues } = planLinked({ notes: "🪁" }, { Goal: "🚀" });
+  expect(issues).toMatchObject([{ kind: "notes_merged" }]);
 });

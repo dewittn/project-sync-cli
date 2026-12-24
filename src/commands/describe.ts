@@ -9,8 +9,14 @@ export function describeSettings(
   session: Session,
   settings: Settings,
 ): string[] {
-  const { nocodbUrl, nocodbToken, projectName, tableId, fieldMappings } =
-    settings;
+  const {
+    nocodbUrl,
+    nocodbToken,
+    projectName,
+    tableId,
+    fieldMappings,
+    decisionsFolder,
+  } = settings;
   return [
     `Data:            ${IS_RELEASE ? "real data" : "test data, because this is not a release build"}`,
     `Home folder:     ${session.home.folder}`,
@@ -19,6 +25,7 @@ export function describeSettings(
     `Base name:       ${projectName ?? NOT_SET}`,
     `Table ID:        ${tableId ?? NOT_SET}`,
     `Field mappings:  ${Object.keys(fieldMappings).length}`,
+    `Decisions:       ${decisionsFolder ?? NOT_SET}`,
   ];
 }
 

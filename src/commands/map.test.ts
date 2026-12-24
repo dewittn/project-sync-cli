@@ -47,13 +47,12 @@ test("--list draws the mappings and the table's fields", async () => {
     const { exitCode, stdout, stderr } = await run(["map", "--list"]);
     expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
     for (const line of [
-      "  │ title (Project Title) │ ────→ │ Title            │",
-      "  │                  │ ────→ │ Project Name     │",
-      "  │ notes            │ ────→ │ Goal             │",
-      "  Things.notes                → NocoDB.Goal                 (custom)",
-      "  Things.area                 → NocoDB.Area                 (default)",
-      "  Currently mapped:\n    • Area ✓\n    • Goal ✓",
-      "  Available but not mapped:\n    • Id\n",
+      "  │ title (Project Title) │ ────→ │ (not mapped)     │",
+      "  │ notes            │ ←───→ │ Goal             │",
+      "  │ status           │ ←──── │ Status           │",
+      "  Things.notes                ←───→ NocoDB.Goal\n",
+      "  Currently mapped:\n    • Goal ✓\n    • Status ✓\n",
+      "  Available but not mapped:\n    • Area\n    • Id\n",
     ])
       expect(stdout).toContain(line);
   });
@@ -194,8 +193,33 @@ test("--auto maps only fields that the table has", async () => {
       "Things UUID": "id",
       Goal: "notes",
       Area: "area",
+      Status: "status",
     });
+    const { stdout } = await run(["map", "--list"]);
+    expect(stdout).not.toContain("No sync runs until");
   });
+});
+
+test("--list shows only the mappings in the config, and names what a sync misses", async () => {
+  await withMappings({ Goal: "notes" }, async ({ run }) => {
+    const { stdout } = await run(["map", "--list"]);
+    expect(stdout).not.toContain("NocoDB.Area");
+    expect(stdout).toContain("No sync runs until this is corrected");
+    for (const property of ["title", "id", "status"])
+      expect(stdout).toContain(`  ${property} is not mapped. `);
+    for (const property of ["area", "notes"])
+      expect(stdout).not.toContain(`  ${property} is not mapped. `);
+  });
+});
+
+test("--list names a property that goes to two fields", async () => {
+  await withMappings(
+    { Goal: "title", "Project Name": "title" },
+    async ({ run }) => {
+      const { stdout } = await run(["map", "--list"]);
+      expect(stdout).toContain("title is mapped to 2 fields.");
+    },
+  );
 });
 
 test("--clean removes mappings to properties that Things lacks", async () => {

@@ -1,5 +1,6 @@
 import { confirm, Prompter } from "../prompts/prompter.ts";
 import { Token } from "../nocodb/token.ts";
+import { DECISIONS_FILE, DecisionsFolder } from "../home/decisions-folder.ts";
 import type { Session } from "../session.ts";
 import {
   type Config,
@@ -8,12 +9,14 @@ import {
   saveConfig,
 } from "../settings/config.ts";
 import { filled, refuseTokenInSettings } from "../settings/settings.ts";
-import type { Command } from "./command.ts";
+import { EMPTY_DECISIONS_FILE } from "../sync/decisions.ts";
+import type { Command, OptionValues } from "./command.ts";
 import { describeSettings } from "./describe.ts";
 
 const HELP = `Usage: prjsync config [options]
 
-  -s, --set                Ask for each setting. Enter keeps what is there.
+  -s, --set                Ask for the address, token, base and table. Enter
+                           keeps what is there.
   --show                   Show the settings in use, without the token
   --reset                  Remove every setting
 
@@ -21,6 +24,9 @@ const HELP = `Usage: prjsync config [options]
   --nocodb-token <token>   Save the NocoDB token. --set keeps it out of your shell's history.
   --base-name <name>       Save the name of the NocoDB base, shown by --show
   --table-id <id>          Save the table's ID
+  --decisions-folder <folder>
+                           Save the folder that holds ${DECISIONS_FILE}, where you keep
+                           what to ignore or defer. Makes the file if it is missing.
 
 Only in config.json:
   similarityThreshold      How similar two titles must be to need a decision, above 0 and up to 1 (0.4)
@@ -34,11 +40,12 @@ export const configCommand: Command = {
     show: { type: "boolean" },
     reset: { type: "boolean" },
     "base-name": { type: "string" },
+    "decisions-folder": { type: "string" },
   },
   async run(session, values) {
     if (values.show) return showConfig(session);
     if (values.reset) return resetConfig(session);
-    const given = readGiven(session, values["base-name"] as string | undefined);
+    const given = readGiven(session, values);
     const hasGiven = Object.values(given).some((value) => value !== undefined);
     if (!values.set && !hasGiven) return session.report.result(HELP);
 
@@ -46,6 +53,7 @@ export const configCommand: Command = {
     const answers = values.set ? await askForMissing(given) : given;
     const changed = { ...config, ...withoutUndefined(answers) };
     refuseTokenInSettings(changed);
+    await prepareDecisions(answers.decisionsFolder);
     await saveConfig(session.home, changed);
     session.report.result(`Saved the settings in ${session.home.folder}`);
   },
@@ -53,16 +61,19 @@ export const configCommand: Command = {
 
 type Given = Pick<
   Config,
-  "nocodbUrl" | "nocodbToken" | "projectName" | "tableId"
+  "nocodbUrl" | "nocodbToken" | "projectName" | "tableId" | "decisionsFolder"
 >;
 
-function readGiven({ flags }: Session, baseName?: string): Given {
+function readGiven({ flags }: Session, values: OptionValues): Given {
+  const text = (name: string) =>
+    filled(`--${name}`, values[name] as string | undefined);
   const token = filled("--nocodb-token", flags["nocodb-token"]);
   return {
     nocodbUrl: filled("--nocodb-url", flags["nocodb-url"]),
     nocodbToken: token ? new Token(token) : undefined,
-    projectName: filled("--base-name", baseName),
+    projectName: text("base-name"),
     tableId: filled("--table-id", flags["table-id"]),
+    decisionsFolder: text("decisions-folder"),
   };
 }
 
@@ -76,7 +87,14 @@ async function askForMissing(given: Given): Promise<Given> {
     toToken(await prompter.askHidden("NocoDB token (not shown):"));
   const projectName = given.projectName ?? (await ask("NocoDB base name:"));
   const tableId = given.tableId ?? (await ask("NocoDB table ID:"));
-  return { nocodbUrl, nocodbToken, projectName, tableId };
+  const { decisionsFolder } = given;
+  return { nocodbUrl, nocodbToken, projectName, tableId, decisionsFolder };
+}
+
+async function prepareDecisions(folder?: string): Promise<void> {
+  if (folder === undefined) return;
+  const decisions = await DecisionsFolder.open(folder);
+  await decisions.createIfMissing(EMPTY_DECISIONS_FILE);
 }
 
 async function showConfig(session: Session): Promise<void> {

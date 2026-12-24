@@ -60,8 +60,12 @@ async function writeAll(
   const wanted = { title: newTitle, notes: FIRST_NOTE, area: areaName };
   const created = await things.createProject(
     { ...wanted, list: "someday", status: FIRST_STATUS },
-    (id) =>
-      console.log(`The new project is ${id}. Delete it in Things afterwards.`),
+    {
+      onCreated: (id) =>
+        console.log(
+          `The new project is ${id}. Delete it in Things afterwards.`,
+        ),
+    },
   );
   print("Create the project", created);
   const id = created.ok ? created.id : created.failure.id;

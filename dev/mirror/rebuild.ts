@@ -3,8 +3,12 @@ import {
   CONNECTION_FILE,
   DEFINITIONS_FILE,
   EXPORT_FILE,
+  TEST_DECISIONS,
   TEST_HOME,
 } from "../paths.ts";
+import { mkdir } from "node:fs/promises";
+import { DecisionsFolder } from "../../src/home/decisions-folder.ts";
+import { EMPTY_DECISIONS_FILE } from "../../src/sync/decisions.ts";
 import { Home } from "../../src/home/home.ts";
 import { Token } from "../../src/nocodb/token.ts";
 import { saveConfig } from "../../src/settings/config.ts";
@@ -67,11 +71,15 @@ async function rebuild(): Promise<void> {
     CONNECTION_FILE,
     toConnection(LOCAL_URL, login, access),
   );
+  await mkdir(TEST_DECISIONS, { recursive: true });
+  const decisions = await DecisionsFolder.open(TEST_DECISIONS);
+  await decisions.createIfMissing(EMPTY_DECISIONS_FILE);
   await saveConfig(await Home.open(TEST_HOME), {
     nocodbUrl: LOCAL_URL,
     nocodbToken: new Token(access.token),
     tableId: access.tableId,
     fieldMappings: TEST_MAPPINGS,
+    decisionsFolder: TEST_DECISIONS,
     otherKeys: {},
   });
   console.log(`Definitions: ${definitions.source}`);

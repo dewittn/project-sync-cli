@@ -9,12 +9,14 @@ The commands use `--no-env-file` because Bun otherwise loads a `.env` file from 
 | Command                | Needs                                                                                                                                |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `bun run check`        | Nothing outside the clone but `bun install`                                                                                          |
-| `bun run test:mirror`  | The local NocoDB, running. Runs the client's tests on tables of its own, which it deletes afterwards.                                |
+| `bun run test:mirror`  | The local NocoDB, running. Runs the client's and the sync's tests on tables of their own, which they delete afterwards.              |
 | `bun run test:rebuild` | OrbStack, the export and the definitions file. Takes about 80 seconds and rebuilds the local NocoDB twice, which changes its tokens. |
 
 Only one process at a time may use the local NocoDB for tests.
 
-`src/nocodb/table.test.ts` and `nocodb/behaviour.test.ts` are written once and run at both levels. `openTestNocoDb` in `nocodb/test-nocodb.ts` gives them a table on the fake NocoDB, or on the local one when `PRJSYNC_TEST_NOCODB` is `mirror`. When the two disagree, correct `nocodb/fake-nocodb.ts`.
+The files that `test:mirror` names in `package.json` are written once and run at both levels. `openTestNocoDb` in `nocodb/test-nocodb.ts` gives them a table on the fake NocoDB, or on the local one when `PRJSYNC_TEST_NOCODB` is `mirror`. When the two disagree, correct `nocodb/fake-nocodb.ts`.
+
+`sync/test-sync.ts` gives the tests of the sync a `World`: a table, a fake Things in the same process, and records in memory. `killAt` freezes a run for good at any write or record, as a kill would. `sync/every-change.ts` holds projects that need every kind of change, `sync/generated-world.ts` makes worlds from a seed, and `sync/undo.ts` puts everything back from the journal.
 
 `withTestCli` in `cli/test-cli.ts` runs `prjsync` from a copy of the source in a scratch folder, so its default home folder is a scratch folder too.
 
@@ -28,10 +30,12 @@ Only one process at a time may use the local NocoDB for tests.
 | `projects-definitions.json`       | Field names, types and select options                           | `PRJSYNC_DEFINITIONS_FILE` |
 | `mirror-env.sh`                   | Written by the rebuild: address, login, API token and MCP token |                            |
 | `test-home/config.json`           | Written by the rebuild, for `prjsync` run from source           |                            |
+| `test-home/decisions/`            | Holds `prjsync-decisions.md`, made by the rebuild if missing    |                            |
 
 - It listens on http://127.0.0.1:18090 only. The login is in `mirror-env.sh`.
 - NocoDB sets fields of type `CreatedTime` and `LastModifiedTime` itself, so the export's values for them are left out. That applies to `Last modified time`, which shows changes to the local copy only. `Created` is a `DateTime`, so its values come from the export.
 - `bun run start test` connects to it with the config in `test-home/`.
+- `bun run start sync --dry-run` shows what a sync would do. Without `--dry-run` it changes the local `Projects` table and the fake Things. To start over, rebuild and delete `dev-data/fake-things.json`.
 - To stop it: `docker --context orbstack compose --file dev/mirror/compose.yaml stop`. Use `up --detach` in place of `stop` to start it again.
 
 ## NocoDB's MCP server
@@ -66,7 +70,7 @@ The fake server knows `FindItems`, with the filters `types`, `status`, `ids` and
 In tests:
 
 - `withFakeThings` in `things/test-support.ts` gives the adapter on a server with its own copy of the data, and shows which calls the server received.
-- `faults` in the data make the server misbehave: `staleReads` shows a change only after that many reads, `silentOn` leaves a tool's calls unanswered, `ignoredFields` drops fields from a change, `trimsNotes` trims notes, `overrides` sets other values than were sent, and `failsAfter` makes a change and then answers with an internal error. `reversesItems`, `extraIds` and `answer` change what an answer holds: its order, other items, and any field, such as `effects`. `answersOn` limits `answer` to `create`, `tags` or `notes`.
+- `faults` in the data make the server misbehave: `staleReads` shows a change only after that many reads, `silentOn` leaves a tool's calls unanswered, `ignoredFields` drops fields from a change, `trimsNotes` trims notes, `joinsParagraphs` removes the empty lines from notes, `overrides` sets other values than were sent, and `failsAfter` makes a change and then answers with an internal error. `reversesItems`, `extraIds` and `answer` change what an answer holds: its order, other items, and any field, such as `effects`. `answersOn` limits `answer` to `create`, `tags` or `notes`.
 - `withFakeServer` gives a session that skips the check of allowed calls, to test the fake server itself. A release build always checks.
 - `things/scripted-server.ts` gives fixed answers, for everything a broken server can do.
 

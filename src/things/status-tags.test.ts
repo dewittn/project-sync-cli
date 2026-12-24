@@ -18,6 +18,11 @@ test.each<[string[], string, string[]]>([
   expect(withStatusTag(tags, status, STATUSES)).toEqual(wanted);
 });
 
+test("without a status every status tag goes and the others stay", () => {
+  const tags = ["Outdoors", "on deck", "Backlog"];
+  expect(withStatusTag(tags, null, STATUSES)).toEqual(["Outdoors"]);
+});
+
 test("tags are the same in any order and letter case", () => {
   expect(haveSameTags(["a", "B"], ["b", "A"])).toBe(true);
   expect(haveSameTags(["a"], ["a", "b"])).toBe(false);

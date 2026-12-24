@@ -8,6 +8,7 @@ import type {
   NoteChange,
   ProjectDecision,
   Property,
+  Texts,
 } from "./plan.ts";
 import type { SyncRecord } from "./records.ts";
 import { NEW_RECORD_STATUS, planTags } from "./status.ts";
@@ -15,12 +16,12 @@ import { agreeOnText, cleanText, isSameText } from "./texts.ts";
 
 type Changes = Pick<
   ProjectDecision,
-  "recordChanges" | "note" | "tags" | "syncedText"
+  "recordChanges" | "note" | "tags" | "texts"
 >;
 type PartialChanges = {
   recordChanges?: FieldChange[];
   note?: NoteChange | null;
-  syncedText?: string;
+  texts?: Texts;
   issues?: Issue[];
 };
 
@@ -28,14 +29,14 @@ export const NO_CHANGES: Changes = {
   recordChanges: [],
   note: null,
   tags: null,
-  syncedText: null,
+  texts: null,
 };
 
 export function planChanges(
   project: OpenProject,
   record: SyncRecord | null,
   fields: MappedFields,
-  lastSynced?: string,
+  lastSynced?: Texts,
 ): { changes: Changes; issues: Issue[] } {
   const parts: PartialChanges[] = [
     planTitle(project, record, fields.title),
@@ -50,9 +51,7 @@ export function planChanges(
       recordChanges: parts.flatMap(({ recordChanges = [] }) => recordChanges),
       note: parts.find(({ note }) => note)?.note ?? null,
       tags: planTags(project.tags, status, fields.status.options ?? []),
-      syncedText:
-        parts.find(({ syncedText }) => syncedText !== undefined)?.syncedText ??
-        null,
+      texts: parts.find(({ texts }) => texts)?.texts ?? null,
     },
     issues: parts.flatMap(({ issues = [] }) => issues),
   };
@@ -95,10 +94,13 @@ function planTexts(
   project: OpenProject,
   record: SyncRecord | null,
   field: TableField,
-  lastSynced?: string,
+  lastSynced?: Texts,
 ): PartialChanges {
   const goal = record?.held.notes ?? "";
-  const { text, why, isMerged } = agreeOnText(project.notes, goal, lastSynced);
+  const held = { note: project.notes, goal };
+  const agreed = agreeOnText(held, lastSynced);
+  if (!agreed) return { texts: held };
+  const { text, why, isMerged } = agreed;
   const merge = isMerged
     ? raiseIssue({
         kind: "notes_merged",
@@ -110,12 +112,19 @@ function planTexts(
         merged: text,
       })
     : undefined;
+  const { recordChanges = [] } = text
+    ? write("notes", field, record, text, why)
+    : {};
+  const note = isSameText(project.notes, text)
+    ? null
+    : { from: project.notes, to: text, why };
   return {
-    ...(text ? write("notes", field, record, text, why) : {}),
-    note: isSameText(project.notes, text)
-      ? null
-      : { from: project.notes, to: text, why },
-    syncedText: text,
+    recordChanges,
+    note,
+    texts: {
+      note: note?.to ?? held.note,
+      goal: recordChanges[0]?.to ?? held.goal,
+    },
     issues: merge && [merge],
   };
 }

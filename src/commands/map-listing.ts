@@ -1,4 +1,5 @@
 import { styleText } from "node:util";
+import { REQUIRED } from "../planning/mapping.ts";
 import type { FieldMappings } from "../settings/config.ts";
 
 const RULE = "─".repeat(70);
@@ -7,14 +8,14 @@ const LABELS: Record<string, string> = {
   id: "id (UUID)",
   notes: "notes",
   area: "area",
-  status: "status (NocoDB→Things)",
+  status: "status",
 };
-const DEFAULT_MAPPINGS: FieldMappings = {
-  Title: "title",
-  "Project Name": "title",
-  "Things UUID": "id",
-  Goal: "notes",
-  Area: "area",
+const ARROWS: Record<string, string> = {
+  title: "────→",
+  id: "────→",
+  notes: "←───→",
+  area: "────→",
+  status: "←────",
 };
 
 export const THINGS_PROPERTIES = Object.keys(LABELS);
@@ -29,33 +30,32 @@ export function renderListing(
   mappings: FieldMappings,
   tableFields: string[] = [],
 ): string {
-  const custom = Object.fromEntries(
+  const active = Object.fromEntries(
     Object.entries(mappings).filter(isValidMapping),
   );
   const invalid = Object.entries(mappings).filter(
     (mapping) => !isValidMapping(mapping),
   );
-  const active = { ...DEFAULT_MAPPINGS, ...custom };
   const groups = THINGS_PROPERTIES.map((property) => ({
     property,
     fields: Object.keys(active).filter((field) => active[field] === property),
   }));
   return [
     "",
-    styleText(
-      "bold",
-      "🗺️  Project Field Mapping (Sync Direction: Things → NocoDB)",
-    ),
+    styleText("bold", "🗺️  Project Field Mapping"),
     RULE,
     "",
     ...renderDiagram(groups),
     "",
     RULE,
-    ...renderActive(groups, custom),
+    ...renderActive(groups),
+    ...renderMissing(groups),
     ...renderInvalid(invalid),
     ...renderTableFields(Object.keys(active), tableFields),
     "",
-    styleText("bold", "ℹ️  Sync direction: Things → NocoDB (one-way)"),
+    styleText("bold", "ℹ️  Sync direction"),
+    "  title, id and area go from Things to NocoDB, status from NocoDB to Things.",
+    "  notes go both ways: an edit on one side goes to the other, and edits on both are merged.",
   ].join("\n");
 }
 
@@ -64,9 +64,10 @@ function renderDiagram(groups: Group[]): string[] {
     const [first = styleText("yellow", "(not mapped)"), ...others] = fields;
     const label = LABELS[property]!.padEnd(16);
     return [
-      `  │ ${label} │ ────→ │ ${first.padEnd(16)} │`,
+      `  │ ${label} │ ${ARROWS[property]} │ ${first.padEnd(16)} │`,
       ...others.map(
-        (field) => `  │${" ".repeat(18)}│ ────→ │ ${field.padEnd(16)} │`,
+        (field) =>
+          `  │${" ".repeat(18)}│ ${ARROWS[property]} │ ${field.padEnd(16)} │`,
       ),
     ];
   });
@@ -78,15 +79,34 @@ function renderDiagram(groups: Group[]): string[] {
   ];
 }
 
-function renderActive(groups: Group[], custom: FieldMappings): string[] {
+function renderActive(groups: Group[]): string[] {
   const rows = groups.flatMap(({ property, fields }) => {
     const label = property === "title" ? LABELS.title! : property;
-    return fields.map((field) => {
-      const origin = field in custom ? "(custom)" : "(default)";
-      return `  Things.${label.padEnd(20)} → NocoDB.${field.padEnd(20)} ${styleText("green", origin)}`;
-    });
+    return fields.map(
+      (field) =>
+        `  Things.${label.padEnd(20)} ${ARROWS[property]} NocoDB.${field}`,
+    );
   });
-  return ["", styleText("bold", "Active Mappings (Things → NocoDB):"), ...rows];
+  return ["", styleText("bold", "Active Mappings:"), ...rows];
+}
+
+function renderMissing(groups: Group[]): string[] {
+  const problems = groups.flatMap(({ property, fields }) => {
+    if (fields.length > 1)
+      return [
+        `  ${property} is mapped to ${fields.length} fields. Remove all but one with 'prjsync map --remove <field>'.`,
+      ];
+    if (fields.length || !REQUIRED.some((name) => name === property)) return [];
+    return [
+      `  ${property} is not mapped. Add it with 'prjsync map --add <field>:${property}'.`,
+    ];
+  });
+  if (!problems.length) return [];
+  return [
+    "",
+    styleText("bold", "⚠️  No sync runs until this is corrected:"),
+    ...problems,
+  ];
 }
 
 function renderInvalid(invalid: [string, string][]): string[] {

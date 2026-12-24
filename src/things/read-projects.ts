@@ -1,7 +1,7 @@
 import { ThingsError } from "./errors.ts";
 import { findAllItems, lacks, type ThingsItem } from "./items.ts";
-import type { McpSession } from "./mcp-session.ts";
-import { type ProjectItem, toProjectItem } from "./project-item.ts";
+import type { ToolCaller } from "./mcp-session.ts";
+import { isDateTime, type ProjectItem, toProjectItem } from "./project-item.ts";
 import type { OpenProject, ThingsProjects } from "./projects.ts";
 import { isText } from "./values.ts";
 
@@ -23,7 +23,7 @@ const KNOWN_FIELDS = new Set([
 ]);
 
 export async function readProjects(
-  session: McpSession,
+  session: ToolCaller,
 ): Promise<ThingsProjects> {
   const areas = await readAreas(session);
   const areaNames = new Map(areas.map(({ id, name }) => [id, name]));
@@ -51,18 +51,42 @@ export async function readProjects(
   return read;
 }
 
-export async function readProjectIds(
-  session: McpSession,
-): Promise<Set<string>> {
+export async function readTitles(
+  session: ToolCaller,
+): Promise<Map<string, string>> {
   const items = await findAllItems(session, {
     types: ["project"],
     status: EVERY_STATUS,
   });
-  return new Set(items.map(({ id }) => id));
+  return new Map(
+    items.map(({ id, attributes: { title } }) => [
+      id,
+      isText(title) ? title : "",
+    ]),
+  );
+}
+
+export async function readCreatedSince(
+  session: ToolCaller,
+  start: Date,
+): Promise<OpenProject[]> {
+  const areas = await readAreas(session);
+  const areaNames = new Map(areas.map(({ id, name }) => [id, name]));
+  const items = await findAllItems(session, {
+    types: ["project"],
+    status: EVERY_STATUS,
+  });
+  return items
+    .filter(({ attributes }) => {
+      const created = attributes["creation-date"];
+      if (!isDateTime(created)) return true;
+      return Date.parse(created) >= start.getTime();
+    })
+    .map((item) => toOpenProject(toProjectItem(item), areaNames));
 }
 
 export async function readProject(
-  session: McpSession,
+  session: ToolCaller,
   id: string,
 ): Promise<ProjectItem | undefined> {
   const items = await findAllItems(session, {
@@ -79,7 +103,7 @@ export async function readProject(
 }
 
 export async function readAreas(
-  session: McpSession,
+  session: ToolCaller,
 ): Promise<{ id: string; name: string }[]> {
   const items = await findAllItems(session, { types: ["area"] });
   return items.map(({ type, id, attributes: { title } }) => {
