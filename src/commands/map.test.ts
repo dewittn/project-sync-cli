@@ -81,7 +81,12 @@ test("--list warns and goes on when NocoDB does not answer", async () => {
       expect(stderr).toStartWith(
         "Warning: The table's fields could not be read",
       );
-      expect((await readLog(testHome))[0]!.level).toBe("warning");
+      expect((await readLog(testHome))[0]).toMatchObject({
+        level: "warning",
+        method: "GET",
+        url: expect.stringContaining(`/meta/tables/${nocodb.tableId}`),
+        problem: expect.stringContaining("ECONNREFUSED"),
+      });
     },
     await unusedAddress(),
   );
@@ -232,6 +237,61 @@ test("without options it asks for each field, and Enter keeps the mapping", asyn
     });
   });
 });
+
+test.each([
+  ["the questions", [], ["Goal' map to?"], "\r"],
+  ["--reset", ["--reset"], ["Reset all field mappings?"], "yes\r"],
+])(
+  "Ctrl-C stops map after %s while NocoDB does not answer",
+  async (_, options, questions, answer) => {
+    let requests = 0;
+    const answersBeforeHanging = options.length ? 0 : 1;
+    using server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () =>
+        ++requests > answersBeforeHanging
+          ? new Promise<Response>(() => {})
+          : Response.json({
+              title: "Projects",
+              columns: [{ title: "Goal", pk: true }],
+            }),
+    });
+    await withMappings(
+      { Goal: "notes" },
+      async ({ source, userHome, dir }) => {
+        let screen = "";
+        const child = Bun.spawn([...source, "map", ...options], {
+          env: { PATH: process.env.PATH, HOME: userHome },
+          cwd: dir,
+          terminal: {
+            data: (_terminal, bytes) =>
+              void (screen += new TextDecoder().decode(bytes)),
+          },
+        });
+        const until = async (isReady: () => boolean) => {
+          const deadline = Date.now() + 5_000;
+          while (!isReady() && Date.now() < deadline) await Bun.sleep(5);
+          expect(isReady()).toBeTrue();
+        };
+        try {
+          for (const question of questions) {
+            await until(() => screen.includes(question));
+            child.terminal!.write(answer);
+          }
+          await until(() => requests > answersBeforeHanging);
+          child.terminal!.write("\x03");
+          await until(() => child.exitCode !== null || child.killed);
+          expect(child.signalCode).toBe("SIGINT");
+        } finally {
+          child.kill("SIGKILL");
+        }
+      },
+      `http://127.0.0.1:${server.port}`,
+    );
+  },
+  20_000,
+);
 
 test("input that ends early changes no mapping", async () => {
   await withMappings({ Goal: "notes" }, async ({ run }, mappings) => {

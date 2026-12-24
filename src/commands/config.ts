@@ -1,4 +1,4 @@
-import { Prompter } from "../prompts/prompter.ts";
+import { confirm, Prompter } from "../prompts/prompter.ts";
 import { Token } from "../nocodb/token.ts";
 import type { Session } from "../session.ts";
 import {
@@ -7,7 +7,7 @@ import {
   loadConfigIfAny,
   saveConfig,
 } from "../settings/config.ts";
-import { filled } from "../settings/settings.ts";
+import { filled, refuseTokenInSettings } from "../settings/settings.ts";
 import type { Command } from "./command.ts";
 import { describeSettings } from "./describe.ts";
 
@@ -40,7 +40,9 @@ export const configCommand: Command = {
 
     const config = (await loadConfigIfAny(session.home)) ?? emptyConfig();
     const answers = values.set ? await askForMissing(given) : given;
-    await saveConfig(session.home, { ...config, ...withoutUndefined(answers) });
+    const changed = { ...config, ...withoutUndefined(answers) };
+    refuseTokenInSettings(changed);
+    await saveConfig(session.home, changed);
     session.report.result(`Saved the settings in ${session.home.folder}`);
   },
 };
@@ -79,10 +81,7 @@ async function showConfig(session: Session): Promise<void> {
 }
 
 async function resetConfig(session: Session): Promise<void> {
-  using prompter = new Prompter();
-  if (
-    !(await prompter.confirm(`Remove every setting in ${session.home.folder}?`))
-  )
+  if (!(await confirm(`Remove every setting in ${session.home.folder}?`)))
     return session.report.result("Nothing was changed.");
   await saveConfig(session.home, emptyConfig());
   session.report.result("Removed every setting.");

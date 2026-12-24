@@ -171,6 +171,37 @@ test("a paste that ends inside the token does not show that part", async () => {
   expectAnswersWithoutToken(outcome);
 }, 15_000);
 
+test("text deleted in the token question cannot be brought back in the next one", async () => {
+  const outcome = await answerInTerminal(async (write, until) => {
+    await until(ANSWERS[0][0]);
+    write(`${ANSWERS[0][1]}\r`);
+    await until(ANSWERS[1][0]);
+    write(`${TOKEN}\x15${TOKEN}\r`);
+    await until(ANSWERS[2][0]);
+    write(`\x19\x1b[A${ANSWERS[2][1]}\r`);
+    await until(ANSWERS[3][0]);
+    write(`${ANSWERS[3][1]}\r`);
+  });
+  expectAnswersWithoutToken(outcome);
+}, 15_000);
+
+test.each([
+  ["NocoDB address", "--nocodb-url", `http://127.0.0.1:1/${TOKEN}`],
+  ["base name", "--base-name", `my ${TOKEN}`],
+  ["table ID", "--table-id", TOKEN],
+  ["table ID", "--table-id", TOKEN.slice(0, 20)],
+])("a %s that holds the token is not saved", async (name, option, value) => {
+  await withTestCli(async ({ run, testHome }) => {
+    const file = await writeConfig(testHome, { nocodbToken: TOKEN });
+    const before = await readFile(file, "utf8");
+    const { exitCode, stdout, stderr } = await run(["config", option, value]);
+    expect({ exitCode, stdout }).toEqual({ exitCode: 1, stdout: "" });
+    expect(stderr).toContain(`The ${name} holds the token`);
+    expect(stderr).not.toContain(TOKEN.slice(0, 4));
+    expect(await readFile(file, "utf8")).toBe(before);
+  });
+});
+
 test("Ctrl-C ends the questions and saves nothing", async () => {
   const { exitCode, screen, saved } = await answerInTerminal(
     async (write, until) => {

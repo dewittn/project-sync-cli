@@ -11,9 +11,9 @@ const CONFIG: Config = {
   otherKeys: {},
 };
 const ENVIRONMENT = {
-  PRJSYNC_NOCODB_URL: "variable-url",
-  PRJSYNC_NOCODB_TOKEN: "variable-token",
-  PRJSYNC_TABLE_ID: "variable-table",
+  PRJSYNC_NOCODB_URL: "env-url",
+  PRJSYNC_NOCODB_TOKEN: "env-token",
+  PRJSYNC_TABLE_ID: "env-table",
 };
 const FLAGS = {
   "nocodb-url": "flag-url",
@@ -23,7 +23,7 @@ const FLAGS = {
 
 test.each([
   ["flag", FLAGS, ENVIRONMENT],
-  ["variable", {}, ENVIRONMENT],
+  ["env", {}, ENVIRONMENT],
   ["file", {}, {}],
 ])("the %s wins over what comes after it", (source, flags, environment) => {
   const settings = resolveSettings(flags, environment, CONFIG);
@@ -31,6 +31,27 @@ test.each([
   expect(settings.nocodbToken?.reveal()).toBe(`${source}-token`);
   expect(settings.tableId).toBe(`${source}-table`);
   expect(settings.fieldMappings).toEqual({ Goal: "notes" });
+});
+
+test("a setting that holds the token stops every command, wherever it comes from", () => {
+  const token = "Zq8Lm3Xv7Tn2";
+  const flags = { "nocodb-token": token };
+  const refused = (work: () => unknown, name: string) => {
+    expect(work).toThrow(`The ${name} holds the token`);
+    expect(work).not.toThrow(token);
+  };
+  refused(
+    () => resolveSettings({ ...flags, "table-id": token }, {}, CONFIG),
+    "table ID",
+  );
+  refused(
+    () => resolveSettings(flags, { PRJSYNC_NOCODB_URL: token }, CONFIG),
+    "NocoDB address",
+  );
+  refused(
+    () => resolveSettings(flags, {}, { ...CONFIG, projectName: token }),
+    "base name",
+  );
 });
 
 test("the home folder is taken from the flag, then the variable, then left open", () => {

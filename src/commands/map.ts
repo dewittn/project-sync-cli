@@ -1,7 +1,7 @@
 import { Failure } from "../failure.ts";
 import { RequestError } from "../nocodb/request-error.ts";
 import type { Table } from "../nocodb/table.ts";
-import { Prompter } from "../prompts/prompter.ts";
+import { confirm, Prompter } from "../prompts/prompter.ts";
 import { checkMappedFields, type Session } from "../session.ts";
 import {
   type Config,
@@ -184,8 +184,7 @@ async function removeMapping(
 }
 
 async function resetMappings(session: Session, config: Config): Promise<void> {
-  using prompter = new Prompter();
-  if (!(await prompter.confirm("Reset all field mappings?")))
+  if (!(await confirm("Reset all field mappings?")))
     return session.report.result("Reset cancelled.");
   await saveMappings(session, config, {}, "✓ Field mappings reset");
 }
@@ -221,15 +220,29 @@ async function cleanMappings(session: Session, config: Config): Promise<void> {
 
 async function askForMappings(session: Session, config: Config): Promise<void> {
   const { fields } = await session.openTable(session.resolve(config));
-  let mappings = config.fieldMappings;
+  const mappings = await askForEach(session, fields, config.fieldMappings);
+  await saveMappings(
+    session,
+    config,
+    mappings,
+    "✓ Project field mappings saved",
+  );
+}
+
+async function askForEach(
+  session: Session,
+  fields: string[],
+  current: FieldMappings,
+): Promise<FieldMappings> {
+  let mappings = current;
   using prompter = new Prompter();
   prompter.say(
     `Map Things properties to the table's fields. Press Enter to keep or skip a field.\nThings properties: ${THINGS_PROPERTIES.join(", ")}\n`,
   );
   for (const field of fields.toSorted()) {
-    const current = mappings[field] ? ` (current: ${mappings[field]})` : "";
+    const hint = mappings[field] ? ` (current: ${mappings[field]})` : "";
     const property = await prompter.ask(
-      `Which Things property should NocoDB field '${field}' map to?${current}:`,
+      `Which Things property should NocoDB field '${field}' map to?${hint}:`,
     );
     if (!property) continue;
     if (!THINGS_PROPERTIES.includes(property)) {
@@ -240,10 +253,5 @@ async function askForMappings(session: Session, config: Config): Promise<void> {
     }
     mappings = await replaceMapping(session, mappings, field, property);
   }
-  await saveMappings(
-    session,
-    config,
-    mappings,
-    "✓ Project field mappings saved",
-  );
+  return mappings;
 }

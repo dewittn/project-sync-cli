@@ -55,13 +55,17 @@ kinds of server text may be shown: an error code, a record's key, and the names
 in the table's definition. Each is refused when it shares four characters in a
 row with the token. An answer that repeats the whole token is not used at all.
 
+The address, the base name and the table ID are refused when they share eight
+characters in a row with the token, because `status` and the log show them.
+
 `Token.reveal()` is for the request header and the config file only.
 
 ## Writes
 
 Every failed write says whether it happened: `written` in the error and the log
 is `no`, `maybe` or `yes`. Never repeat a create on `maybe` or `yes` without
-looking for the record first.
+looking for the record first. An error without `written` is a mistake in
+prjsync: treat it as `maybe`.
 
 ## Layout
 

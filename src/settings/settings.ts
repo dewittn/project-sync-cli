@@ -19,6 +19,8 @@ export type Settings = {
 
 type Environment = Record<string, string | undefined>;
 
+const PASTED_LENGTH = 8;
+
 const VARIABLES: Record<keyof SettingFlags, string> = {
   home: "PRJSYNC_HOME",
   "nocodb-url": "PRJSYNC_NOCODB_URL",
@@ -43,13 +45,33 @@ export function resolveSettings(
   config: Config,
 ): Settings {
   const token = givenValue("nocodb-token", flags, environment);
-  return {
+  const settings: Settings = {
     nocodbUrl: givenValue("nocodb-url", flags, environment) ?? config.nocodbUrl,
     nocodbToken: token ? new Token(token) : config.nocodbToken,
     projectName: config.projectName,
     tableId: givenValue("table-id", flags, environment) ?? config.tableId,
     fieldMappings: config.fieldMappings,
   };
+  refuseTokenInSettings(settings);
+  return settings;
+}
+
+export function refuseTokenInSettings({
+  nocodbToken,
+  nocodbUrl = "",
+  projectName = "",
+  tableId = "",
+}: Partial<Settings>): void {
+  const shown = {
+    "NocoDB address": nocodbUrl,
+    "base name": projectName,
+    "table ID": tableId,
+  };
+  for (const [name, value] of Object.entries(shown))
+    if (nocodbToken?.hasPieceIn(value, PASTED_LENGTH))
+      throw new Failure(
+        `The ${name} holds the token, or a part of it. Give the right ${name} with \`prjsync config\`.`,
+      );
 }
 
 export function filled(name: string, value?: string): string | undefined {

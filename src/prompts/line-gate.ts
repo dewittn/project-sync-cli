@@ -4,10 +4,9 @@ const RETURN = 0x0d;
 const NEWLINE = 0x0a;
 
 export class LineGate {
-  readonly output = new PassThrough();
   readonly #source: NodeJS.ReadStream;
   #held = Buffer.alloc(0);
-  #isOpen = false;
+  #line: PassThrough | undefined;
   #hasEnded = false;
   #skipsNewline = false;
 
@@ -18,9 +17,11 @@ export class LineGate {
     source.on("end", this.#end);
   }
 
-  passOneLine(): void {
-    this.#isOpen = true;
+  nextLine(): PassThrough {
+    const line = new PassThrough();
+    this.#line = line;
     this.#pass();
+    return line;
   }
 
   close(): void {
@@ -45,16 +46,17 @@ export class LineGate {
       this.#skipsNewline = false;
       if (this.#held[0] === NEWLINE) this.#held = this.#held.subarray(1);
     }
-    if (!this.#isOpen) return;
+    if (!this.#line) return;
     const end = this.#held.findIndex(
       (byte) => byte === RETURN || byte === NEWLINE,
     );
     const length = end === -1 ? this.#held.length : end + 1;
     const passed = this.#held.subarray(0, length);
     this.#held = this.#held.subarray(length);
-    this.#isOpen = end === -1;
     this.#skipsNewline = end !== -1 && passed[end] === RETURN;
-    if (passed.length) this.output.write(passed);
-    if (this.#isOpen && this.#hasEnded) this.output.end();
+    if (passed.length) this.#line.write(passed);
+    if (end === -1 && !this.#hasEnded) return;
+    this.#line.end();
+    this.#line = undefined;
   }
 }

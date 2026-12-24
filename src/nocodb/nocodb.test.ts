@@ -4,6 +4,7 @@ import { type AddressInfo, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { unusedAddress } from "../../dev/nocodb/test-nocodb.ts";
 import { withScratchDir } from "../../dev/scratch-dir.ts";
+import { Failure } from "../failure.ts";
 import { NocoDb } from "./nocodb.ts";
 import { RequestError } from "./request-error.ts";
 import { Table } from "./table.ts";
@@ -142,6 +143,10 @@ test.each([
   const nocodb = new NocoDb(server.url, new Token(TOKEN));
   const error = await Table.open(nocodb, "m1").catch((reason: Error) => reason);
   expect((error as Error).message).toContain("the token");
+  if (text.includes('columns":[{'))
+    expect((error as Error).message).toContain(
+      "can be chance. Make a new token in NocoDB and save it with `prjsync config --set`",
+    );
   expectNoToken(Bun.inspect(error, { depth: 9 }));
 });
 
@@ -172,6 +177,7 @@ test("a request without an answer is given up after 30 seconds", async () => {
   try {
     const error = await errorFrom(server.url);
     expect(error.message).toContain("no answer within 30 seconds");
+    expect(error.details.written).toBe("maybe");
     expect(timeout.mock.calls).toEqual([[30_000]]);
   } finally {
     timeout.mockRestore();
@@ -437,6 +443,31 @@ test.each([
 test("an update may give the key as text", async () => {
   using server = await openWith({ PATCH: json([{ Key: "4" }]) });
   await server.table.update(4, { Goal: "x" });
+});
+
+test("a write to a host that is not found was not written", async () => {
+  const notFound = Object.assign(new Error(TOKEN), { code: "ENOTFOUND" });
+  const fetching = spyOn(globalThis, "fetch").mockRejectedValue(notFound);
+  try {
+    const error = await errorFrom("http://127.0.0.1:1");
+    expect(error.details.written).toBe("no");
+    expect(error.message).toContain("ENOTFOUND");
+  } finally {
+    fetching.mockRestore();
+  }
+});
+
+test("a write with a field that the table lacks was not written", async () => {
+  using server = await openWith({});
+  for (const work of [
+    () => server.table.create({ Gone: "x" }),
+    () => server.table.update(4, { Gone: "x" }),
+  ]) {
+    const error = await work().catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(Failure);
+    expect((error as Failure).details).toMatchObject({ written: "no" });
+    expect((error as Failure).message).toEndWith("Nothing was written.");
+  }
 });
 
 test("a write to an address where nothing listens was not written", async () => {

@@ -54,6 +54,18 @@ export class RequestError extends Failure {
   }
 }
 
+export class NotSentError extends Failure {
+  override name = "NotSentError";
+
+  constructor(problem: string) {
+    super(problem + WRITTEN_TEXT.no);
+  }
+
+  override get details(): Record<string, unknown> {
+    return { written: "no" satisfies Written };
+  }
+}
+
 export function describeRefusal(
   status: number,
   text: string,

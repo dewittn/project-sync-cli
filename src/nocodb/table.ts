@@ -1,6 +1,6 @@
 import { Failure } from "../failure.ts";
 import type { NocoDb } from "./nocodb.ts";
-import { RequestError } from "./request-error.ts";
+import { NotSentError, RequestError } from "./request-error.ts";
 
 const PAGE_SIZE = 100;
 const TABLE_ID = /^\w+$/;
@@ -50,7 +50,7 @@ export class Table {
     ];
     if (names.some((name) => nocodb.hasTokenPieceIn(name)))
       throw new Failure(
-        `A name in the table ${tableId} holds a piece of the token, so the table is not used.`,
+        `A table or field name in the table ${tableId} shares four characters in a row with the token, so the table is not used. That can be chance. Make a new token in NocoDB and save it with \`prjsync config --set\`.`,
       );
     return new Table(nocodb, tableId, definition);
   }
@@ -135,7 +135,7 @@ export class Table {
     );
     const unknown = given.find(([name]) => !this.fields.includes(name));
     if (unknown)
-      throw new Failure(
+      throw new NotSentError(
         `The table "${this.title}" has no field "${unknown[0]}".`,
       );
     return Object.fromEntries(given);
