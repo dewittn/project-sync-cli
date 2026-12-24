@@ -53,15 +53,37 @@ A test guards this against honest mistakes in later edits. It fails when the scr
 
 ## Things
 
-| Command                                                               | What it does                                                                                                                                                           |
-| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bun --no-env-file dev/things/read-projects.ts`                       | Counts the real projects through the MCP server in Things 3.26 or later. It can call `FindItems` only. One full project goes to `dev-data/things-sample-project.json`. |
-| `bun --no-env-file dev/things/write-fake-data.ts [file]`              | Writes the fake server's data, to `dev-data/fake-things.json` unless you name a file                                                                                   |
-| `bun --no-env-file dev/things/fake-server.ts <data-file> [page-size]` | Runs the fake server over standard input and output. Changes are saved to the data file.                                                                               |
+Anything run from source uses the fake Things server. Its data is in `dev-data/fake-things.json`. Without that file it starts with the scenarios' projects, and it writes the file at the first change. Delete the file to start over.
+
+| Command                                                                               | What it does                                                                           |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `bun run start test`                                                                  | Counts the open projects in the fake Things, after it tests the local NocoDB           |
+| `bun --no-env-file dev/things/write-fake-data.ts [file]`                              | Writes the scenarios' projects to `dev-data/fake-things.json`, or to the file you name |
+| `bun --no-env-file dev/things/fake-server.ts <data-file> [page-size] [received-file]` | Runs the fake server by hand. It adds every line it gets to the received file.         |
 
 The fake server knows `FindItems`, with the filters `types`, `status`, `ids` and `cursor`, and `CreateOrUpdateItems`, which changes an existing project (`tags`, `add-tags`, `notes`, `append-notes`) or creates one (`title`, `notes`, `area-id`, `tags`, `when`). It refuses everything else.
 
-In tests, `withFakeThings` in `things/test-support.ts` starts a server with its own copy of the data.
+In tests:
+
+- `withFakeThings` in `things/test-support.ts` gives the adapter on a server with its own copy of the data, and shows which calls the server received.
+- `faults` in the data make the server misbehave: `staleReads` shows a change only after that many reads, `silentOn` leaves a tool's calls unanswered, `ignoredFields` drops fields from a change, `trimsNotes` trims notes, `overrides` sets other values than were sent, and `failsAfter` makes a change and then answers with an internal error. `reversesItems`, `extraIds` and `answer` change what an answer holds: its order, other items, and any field, such as `effects`. `answersOn` limits `answer` to `create`, `tags` or `notes`.
+- `withFakeServer` gives a session that skips the check of allowed calls, to test the fake server itself. A release build always checks.
+- `things/scripted-server.ts` gives fixed answers, for everything a broken server can do.
+
+### Check of the real writes
+
+`things/check-writes.ts` creates one project with the title you give, in Someday, changes its status tag twice, writes a long note, and prints how each text came back and how long each change took to show. It needs the tags `Backlog`, `On Deck` and `2) Stones`, and stops when a project with the title exists. It changes no other project, and stops after a creation it can't confirm. `prjsync` can't delete, so delete the project in Things afterwards.
+
+```bash
+bun --no-env-file dev/things/check-writes.ts "<title>" [area]
+```
+
+That uses the fake server. The next one changes the REAL Things, so the owner has to agree first:
+
+```bash
+bun run build:things-check
+dist/release/check-things-writes "<title>" [area]
+```
 
 ## Scenarios
 

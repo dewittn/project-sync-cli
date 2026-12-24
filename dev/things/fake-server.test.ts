@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { AREAS } from "../scenarios/scenarios.ts";
 import { buildFakeThingsData } from "./fake-data.ts";
-import { findAllItems, type ThingsItem } from "./find-items-client.ts";
-import type { McpSession } from "./mcp-session.ts";
-import { withFakeThings } from "./test-support.ts";
+import { findAllItems, type ThingsItem } from "../../src/things/items.ts";
+import type { McpSession } from "../../src/things/mcp-session.ts";
+import { withFakeServer } from "./test-support.ts";
 
 const PROJECTS = buildFakeThingsData().items.filter(
   ({ type }) => type === "project",
@@ -32,8 +32,9 @@ async function readProject(
 }
 
 test("the handshake works and lists only the two tools", async () => {
-  await withFakeThings({}, async ({ session }) => {
-    expect(await session.listTools()).toEqual([
+  await withFakeServer({}, async ({ session }) => {
+    const { tools } = await session.listTools();
+    expect((tools as { name: string }[]).map(({ name }) => name)).toEqual([
       "FindItems",
       "CreateOrUpdateItems",
     ]);
@@ -41,7 +42,7 @@ test("the handshake works and lists only the two tools", async () => {
 });
 
 test("filters by type", async () => {
-  await withFakeThings({}, async ({ session }) => {
+  await withFakeServer({}, async ({ session }) => {
     const areas = await findAllItems(session, { types: ["area"] });
     expect(areas.map(({ attributes }) => attributes.title)).toEqual([
       "Personal",
@@ -62,7 +63,7 @@ test.each([
     (item: ThingsItem) => "completion-date" in item.attributes,
   ],
 ])("filters by status %p", async (status, isWanted) => {
-  await withFakeThings({}, async ({ session }) => {
+  await withFakeServer({}, async ({ session }) => {
     expect(await findAllItems(session, { types: ["project"], status })).toEqual(
       PROJECTS.filter(isWanted),
     );
@@ -70,7 +71,7 @@ test.each([
 });
 
 test("gives results in pages, with a cursor sent alone", async () => {
-  await withFakeThings({ pageSize: 3 }, async ({ session }) => {
+  await withFakeServer({ pageSize: 3 }, async ({ session }) => {
     const first = await session.callTool("FindItems", {
       types: ["project"],
       status: EVERY_STATUS,
@@ -87,7 +88,7 @@ test("gives results in pages, with a cursor sent alone", async () => {
 });
 
 test("refuses a cursor that is unknown or sent with other arguments", async () => {
-  await withFakeThings({ pageSize: 3 }, async ({ session }) => {
+  await withFakeServer({ pageSize: 3 }, async ({ session }) => {
     const { nextCursor } = await session.callTool("FindItems", {
       types: ["project"],
     });
@@ -111,13 +112,13 @@ test.each([
   [{ status: ["nope"] }, '"status[0]" must be one of'],
   [{ ids: [1] }, '"ids[0]" must be a string'],
 ])("refuses the search %p", async (args, message) => {
-  await withFakeThings({}, async ({ session }) => {
+  await withFakeServer({}, async ({ session }) => {
     await expect(session.callTool("FindItems", args)).rejects.toThrow(message);
   });
 });
 
 test("a later read shows replaced and added tags", async () => {
-  await withFakeThings({}, async ({ session }) => {
+  await withFakeServer({}, async ({ session }) => {
     const items = [
       projectUpdate(FIRST.id, { tags: ["on deck"] }),
       projectUpdate(SECOND.id, { "add-tags": ["Outdoors"] }),
@@ -135,7 +136,7 @@ test("a later read shows replaced and added tags", async () => {
 
 test("a later read shows replaced and appended notes", async () => {
   const notes = 'New plan: "oak", not cedar.\n\n🌳 Ask first.';
-  await withFakeThings({}, async ({ session }) => {
+  await withFakeServer({}, async ({ session }) => {
     const items = [
       projectUpdate(FIRST.id, { notes }),
       projectUpdate(SECOND.id, { "append-notes": "One more chapter." }),
@@ -152,7 +153,7 @@ test("a later read shows replaced and appended notes", async () => {
 });
 
 test("empty notes leave the field out, and can be appended to", async () => {
-  await withFakeThings({}, async ({ session }) => {
+  await withFakeServer({}, async ({ session }) => {
     const change = (attributes: object) =>
       session.callTool("CreateOrUpdateItems", {
         items: [projectUpdate(FIRST.id, attributes)],
@@ -169,7 +170,7 @@ test("empty notes leave the field out, and can be appended to", async () => {
 });
 
 test("an unknown tag also undoes note changes in the same call", async () => {
-  await withFakeThings({}, async ({ session }) => {
+  await withFakeServer({}, async ({ session }) => {
     const items = [
       projectUpdate(FIRST.id, { notes: "Lost" }),
       projectUpdate(SECOND.id, { notes: "Lost", tags: ["No such tag"] }),
@@ -183,7 +184,7 @@ test("an unknown tag also undoes note changes in the same call", async () => {
 });
 
 test("a later read shows a created project under a new id", async () => {
-  await withFakeThings({}, async ({ session }) => {
+  await withFakeServer({}, async ({ session }) => {
     const attributes = {
       title: "Carve a chess set",
       notes: "Start with the pawns.",
@@ -205,7 +206,7 @@ test("a later read shows a created project under a new id", async () => {
 });
 
 test("a project created with only a title goes to Anytime", async () => {
-  await withFakeThings({}, async ({ session }) => {
+  await withFakeServer({}, async ({ session }) => {
     const result = await session.callTool("CreateOrUpdateItems", {
       items: [{ type: "project", attributes: { title: "Carve a spoon" } }],
     });
@@ -218,7 +219,7 @@ test("a project created with only a title goes to Anytime", async () => {
 });
 
 test("a refused or dry-run call creates nothing", async () => {
-  await withFakeThings({}, async ({ session }) => {
+  await withFakeServer({}, async ({ session }) => {
     const good = newProject({ title: "Carve a chess set" });
     const bad = newProject({ title: "Carve a spoon", tags: ["No such tag"] });
     await expect(
@@ -237,7 +238,7 @@ test("a refused or dry-run call creates nothing", async () => {
 });
 
 test("removing every tag leaves the field out", async () => {
-  await withFakeThings({}, async ({ session }) => {
+  await withFakeServer({}, async ({ session }) => {
     await session.callTool("CreateOrUpdateItems", {
       items: [projectUpdate(FIRST.id, { tags: [] })],
     });
@@ -248,7 +249,7 @@ test("removing every tag leaves the field out", async () => {
 });
 
 test("an unknown tag refuses the whole call", async () => {
-  await withFakeThings({}, async ({ session }) => {
+  await withFakeServer({}, async ({ session }) => {
     const items = [
       projectUpdate(FIRST.id, { tags: [] }),
       projectUpdate(SECOND.id, { tags: ["No such tag"] }),
@@ -262,7 +263,7 @@ test("an unknown tag refuses the whole call", async () => {
 });
 
 test("a dry run changes nothing", async () => {
-  await withFakeThings({}, async ({ session }) => {
+  await withFakeServer({}, async ({ session }) => {
     const items = [projectUpdate(FIRST.id, { tags: [] })];
     expect(
       await session.callTool("CreateOrUpdateItems", { items, dryRun: true }),
@@ -335,7 +336,7 @@ test.each([
     "no project with the ID nowhere",
   ],
 ])("refuses the change %#", async (args, message) => {
-  await withFakeThings({}, async ({ session }) => {
+  await withFakeServer({}, async ({ session }) => {
     await expect(session.callTool("CreateOrUpdateItems", args)).rejects.toThrow(
       message,
     );
@@ -343,22 +344,19 @@ test.each([
 });
 
 test("refuses every other tool", async () => {
-  await withFakeThings(
-    { allowedTools: ["DeleteItems", "GetListContents"] },
-    async ({ session }) => {
-      await expect(
-        session.callTool("DeleteItems", { ids: [FIRST.id] }),
-      ).rejects.toThrow("Unknown tool: DeleteItems");
-      await expect(session.callTool("GetListContents", {})).rejects.toThrow(
-        "Unknown tool: GetListContents",
-      );
-    },
-  );
+  await withFakeServer({}, async ({ session }) => {
+    await expect(
+      session.callTool("DeleteItems", { ids: [FIRST.id] }),
+    ).rejects.toThrow("Unknown tool: DeleteItems");
+    await expect(session.callTool("GetListContents", {})).rejects.toThrow(
+      "Unknown tool: GetListContents",
+    );
+  });
 });
 
 test("each test gets its own copy of the data", async () => {
-  await withFakeThings({}, async (one) => {
-    await withFakeThings({}, async (other) => {
+  await withFakeServer({}, async (one) => {
+    await withFakeServer({}, async (other) => {
       await one.session.callTool("CreateOrUpdateItems", {
         items: [projectUpdate(FIRST.id, { tags: [] })],
       });

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { findAllItems, type ThingsItem } from "../things/find-items-client.ts";
-import { withFakeThings } from "../things/test-support.ts";
+import { findAllItems, type ThingsItem } from "../../src/things/items.ts";
+import { withFakeServer } from "../things/test-support.ts";
 import {
   AREAS,
   listedProjects,
@@ -51,7 +51,7 @@ test("the list holds the four first scenarios with their expected results", () =
 });
 
 test("the fake Things server holds exactly the listed projects", async () => {
-  await withFakeThings({}, async ({ session }) => {
+  await withFakeServer({}, async ({ session }) => {
     const items = await findAllItems(session, {
       types: ["project"],
       status: ["open", "completed", "canceled"],

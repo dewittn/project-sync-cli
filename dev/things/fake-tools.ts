@@ -1,7 +1,7 @@
-import { applyChanges, toChanges } from "./fake-changes.ts";
+import { applyChanges, type Change, toChanges } from "./fake-changes.ts";
 import { invalid, RefusedCall } from "./fake-refusal.ts";
-import type { FakeThingsData } from "./fake-data.ts";
-import type { ThingsItem } from "./find-items-client.ts";
+import type { FakeThingsData, Faults } from "./fake-data.ts";
+import type { ThingsItem } from "../../src/things/items.ts";
 
 type Args = Record<string, unknown>;
 type Query = {
@@ -30,6 +30,8 @@ const REAL_ONLY_FILTERS = [
 
 export class FakeTools {
   #data: FakeThingsData;
+  #shownItems: ThingsItem[];
+  #staleReadsLeft = 0;
   #pageSize: number;
   #save: (data: FakeThingsData) => Promise<void>;
   #cursors = new Map<string, { query: Query; offset: number }>();
@@ -40,6 +42,7 @@ export class FakeTools {
     save: (data: FakeThingsData) => Promise<void>,
   ) {
     this.#data = data;
+    this.#shownItems = data.items;
     this.#pageSize = pageSize;
     this.#save = save;
   }
@@ -47,6 +50,7 @@ export class FakeTools {
   findItems(args: Args): FindResult {
     refuseUnknownFilters(args);
     const query = toQuery(args);
+    if (this.#staleReadsLeft-- <= 0) this.#shownItems = this.#data.items;
     if (args.cursor === undefined) return this.#page(query, 0);
     const position = this.#cursors.get(String(args.cursor));
     const isSameCall =
@@ -61,18 +65,34 @@ export class FakeTools {
   }
 
   async createOrUpdateItems(args: Args): Promise<Args> {
-    const changes = toChanges(args);
+    const { faults = {} } = this.#data;
+    const changes = withFaults(toChanges(args), faults);
     const items = structuredClone(this.#data.items);
     const { changed, assignedIDs } = applyChanges(items, changes);
+    changed.forEach(({ attributes }) =>
+      Object.assign(attributes, faults.overrides),
+    );
     if (args.dryRun) return { dryRun: true, items: changed };
-    await this.#save({ items });
-    this.#data = { items };
-    if (Object.keys(assignedIDs).length === 0) return { items: changed };
-    return { items: changed, assignedIDs };
+    this.#data = { ...this.#data, items };
+    this.#staleReadsLeft = faults.staleReads ?? 0;
+    await this.#save(this.#data);
+    const extra = items.filter(({ id }) => faults.extraIds?.includes(id));
+    const hasOwnIds = Object.keys(assignedIDs).length > 0;
+    return {
+      items: this.#inOrder([...extra, ...changed]),
+      ...(hasOwnIds ? { assignedIDs } : {}),
+      ...(isAnswerOn(faults, changes[0]!) ? faults.answer : {}),
+    };
+  }
+
+  #inOrder(items: ThingsItem[]): ThingsItem[] {
+    return this.#data.faults?.reversesItems ? items.toReversed() : items;
   }
 
   #page(query: Query, offset: number): FindResult {
-    const matches = this.#data.items.filter((item) => isMatch(item, query));
+    const matches = this.#inOrder(
+      this.#shownItems.filter((item) => isMatch(item, query)),
+    );
     const end = offset + this.#pageSize;
     const items = matches.slice(offset, end);
     if (end >= matches.length) return { items };
@@ -80,6 +100,31 @@ export class FakeTools {
     this.#cursors.set(nextCursor, { query, offset: end });
     return { items, nextCursor };
   }
+}
+
+function isAnswerOn(
+  { answersOn }: Faults,
+  { operation, attributes }: Change,
+): boolean {
+  if (answersOn === undefined || operation === answersOn) return true;
+  return operation === "update" && answersOn in attributes;
+}
+
+function withFaults(
+  changes: Change[],
+  { ignoredFields = [], trimsNotes }: Faults,
+): Change[] {
+  return changes.map((change) => {
+    const attributes = Object.fromEntries(
+      Object.entries(change.attributes)
+        .filter(([name]) => !ignoredFields.includes(name))
+        .map(([name, value]) => [
+          name,
+          trimsNotes && name === "notes" ? String(value).trim() : value,
+        ]),
+    );
+    return { ...change, attributes };
+  });
 }
 
 function refuseUnknownFilters(args: Args): void {

@@ -1,6 +1,7 @@
 import { IS_RELEASE } from "../release.ts";
 import type { Session } from "../session.ts";
 import type { Settings } from "../settings/settings.ts";
+import { SERVER_NAME } from "../things/server.ts";
 
 const NOT_SET = "not set";
 
@@ -31,4 +32,14 @@ export async function describeConnection(
     `Connected to ${settings.nocodbUrl}`,
     `Table "${table.title}": ${table.fields.length} fields, ${records.length} records`,
   ];
+}
+
+export async function describeThings(session: Session): Promise<string> {
+  const things = await session.openThings();
+  try {
+    const { open } = await things.readProjects();
+    return `${SERVER_NAME}: ${open.length} open projects`;
+  } finally {
+    await things.close();
+  }
 }

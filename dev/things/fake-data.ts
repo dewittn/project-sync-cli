@@ -4,7 +4,7 @@ import {
   TAGS,
   type ThingsProject,
 } from "../scenarios/scenarios.ts";
-import type { ThingsItem } from "./find-items-client.ts";
+import type { ThingsItem } from "../../src/things/items.ts";
 
 const CREATED = "2026-01-05T08:00:00Z";
 const WEEKLY = {
@@ -14,7 +14,20 @@ const WEEKLY = {
   on: [{ weekday: "monday" }],
 };
 
-export type FakeThingsData = { items: ThingsItem[] };
+export type Faults = {
+  staleReads?: number;
+  silentOn?: string;
+  ignoredFields?: string[];
+  trimsNotes?: boolean;
+  overrides?: Record<string, unknown>;
+  failsAfter?: string;
+  reversesItems?: boolean;
+  extraIds?: string[];
+  answer?: Record<string, unknown>;
+  answersOn?: string;
+};
+
+export type FakeThingsData = { items: ThingsItem[]; faults?: Faults };
 
 export function buildFakeThingsData(): FakeThingsData {
   return {

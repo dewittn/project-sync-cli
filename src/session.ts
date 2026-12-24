@@ -9,6 +9,7 @@ import {
   type SettingFlags,
   type Settings,
 } from "./settings/settings.ts";
+import { Things } from "./things/things.ts";
 
 export class Session {
   readonly home: Home;
@@ -38,6 +39,12 @@ export class Session {
       this.report.progress(message),
     );
     return Table.open(nocodb, tableId);
+  }
+
+  openThings(): Promise<Things> {
+    return Things.open({
+      progress: (message) => this.report.progress(message),
+    });
   }
 
   async openMappedTable(settings: Settings): Promise<Table> {

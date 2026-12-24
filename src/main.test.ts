@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   readLog,
@@ -13,6 +13,8 @@ import {
   unusedAddress,
 } from "../dev/nocodb/test-nocodb.ts";
 import { version } from "../package.json";
+
+const THINGS_LINE = "The fake Things server: 9 open projects\n";
 
 let nocodb: TestNocoDb;
 
@@ -43,10 +45,21 @@ test("test prints its result and nothing else", async () => {
   await withConfiguredCli({}, async ({ run, testHome }) => {
     expect(await run(["test"])).toEqual({
       exitCode: 0,
-      stdout: `Connected to ${nocodb.address}\nTable "Projects": 6 fields, 200 records\n`,
+      stdout: `Connected to ${nocodb.address}\nTable "Projects": 6 fields, 200 records\nThe fake Things server: 9 open projects\n`,
       stderr: "",
     });
     expect(await readdir(testHome)).toEqual(["config.json"]);
+  });
+});
+
+test("test names the cause when Things cannot be read, after the NocoDB result", async () => {
+  await withConfiguredCli({}, async ({ run, checkout, testHome }) => {
+    await writeFile(join(checkout, "dev-data/fake-things.json"), "{ broken");
+    const { exitCode, stdout, stderr } = await run(["test"]);
+    expect(exitCode).toBe(1);
+    expect(stdout).toEndWith("200 records\n");
+    expect(stderr).toContain("Error: The fake Things server stopped (1).");
+    expect((await readLog(testHome))[0]).toMatchObject({ command: "test" });
   });
 });
 
@@ -58,6 +71,7 @@ test("the verbose flag adds progress to standard error, without the token", asyn
     expect(stderr).toContain(
       `GET ${nocodb.address}/api/v2/meta/tables/${nocodb.tableId}: HTTP 200`,
     );
+    expect(stderr).toContain("The fake Things server: FindItems was answered");
     expect(stderr).not.toContain(nocodb.token.slice(0, 4));
   });
 });
@@ -115,7 +129,7 @@ test.each(["flag", "variable"])(
 test("a failed request leaves what is needed to find the cause in the log", async () => {
   await withConfiguredCli({ nocodbToken: "wrong-token" }, async (cli) => {
     const { exitCode, stdout, stderr } = await cli.run(["test"]);
-    expect({ exitCode, stdout }).toEqual({ exitCode: 1, stdout: "" });
+    expect({ exitCode, stdout }).toEqual({ exitCode: 1, stdout: THINGS_LINE });
     expect(stderr).toContain(
       "HTTP 401, error code: ERR_AUTHENTICATION_REQUIRED",
     );
@@ -136,8 +150,8 @@ test("a failed request leaves what is needed to find the cause in the log", asyn
 test("a refused connection is reported and logged", async () => {
   const nocodbUrl = await unusedAddress();
   await withConfiguredCli({ nocodbUrl }, async ({ run, testHome }) => {
-    const { exitCode, stderr } = await run(["test"]);
-    expect(exitCode).toBe(1);
+    const { exitCode, stdout, stderr } = await run(["test"]);
+    expect({ exitCode, stdout }).toEqual({ exitCode: 1, stdout: THINGS_LINE });
     expect(stderr).toContain("the connection failed (ECONNREFUSED)");
     expect((await readLog(testHome))[0]!.url).toStartWith(nocodbUrl);
   });
@@ -162,12 +176,31 @@ test.each<[string, object, string]>([
   async (_, overrides, message) => {
     await withConfiguredCli(overrides, async ({ run, testHome }) => {
       const { exitCode, stdout, stderr } = await run(["test"]);
-      expect({ exitCode, stdout }).toEqual({ exitCode: 1, stdout: "" });
+      expect({ exitCode, stdout }).toEqual({
+        exitCode: 1,
+        stdout: THINGS_LINE,
+      });
       expect(stderr).toContain(message);
       expect((await readLog(testHome))[0]!.message).toContain(message);
     });
   },
 );
+
+test("test reports and logs both failures when both fail", async () => {
+  const nocodbUrl = await unusedAddress();
+  await withConfiguredCli(
+    { nocodbUrl },
+    async ({ run, checkout, testHome }) => {
+      await writeFile(join(checkout, "dev-data/fake-things.json"), "{ broken");
+      const { exitCode, stdout, stderr } = await run(["test"]);
+      expect({ exitCode, stdout }).toEqual({ exitCode: 1, stdout: "" });
+      expect(stderr).toMatch(
+        /^Error: .*ECONNREFUSED[^]*\nError: The fake Things server stopped/,
+      );
+      expect(await readLog(testHome)).toHaveLength(2);
+    },
+  );
+});
 
 test.each([
   "test",

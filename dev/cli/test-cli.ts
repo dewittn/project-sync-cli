@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { REPO_ROOT } from "../paths.ts";
 import { withScratchDir } from "../scratch-dir.ts";
 
+const COPIED = ["src", "dev/things", "dev/scenarios", "package.json"];
+
 export type Run = { exitCode: number; stdout: string; stderr: string };
 type RunOptions = {
   program?: string[];
@@ -13,6 +15,7 @@ type RunOptions = {
 
 export type TestCli = {
   dir: string;
+  checkout: string;
   userHome: string;
   testHome: string;
   source: string[];
@@ -28,13 +31,14 @@ export async function withTestCli(
     const cwd = join(dir, "elsewhere");
     await mkdir(userHome);
     await mkdir(cwd);
-    await cp(join(REPO_ROOT, "src"), join(checkout, "src"), {
-      recursive: true,
-    });
-    await cp(join(REPO_ROOT, "package.json"), join(checkout, "package.json"));
+    for (const name of COPIED)
+      await cp(join(REPO_ROOT, name), join(checkout, name), {
+        recursive: true,
+      });
     const source = [process.execPath, join(checkout, "src/main.ts")];
     await work({
       dir,
+      checkout,
       userHome,
       testHome: join(checkout, "dev-data/test-home"),
       source,

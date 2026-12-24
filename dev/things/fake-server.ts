@@ -1,4 +1,5 @@
-import { type FakeThingsData } from "./fake-data.ts";
+import { appendFile } from "node:fs/promises";
+import { buildFakeThingsData, type FakeThingsData } from "./fake-data.ts";
 import { RefusedCall } from "./fake-refusal.ts";
 import { FakeTools } from "./fake-tools.ts";
 
@@ -9,6 +10,7 @@ const RPC_ERRORS = {
   invalidRequest: -32600,
   unknownMethod: -32601,
   unknownTool: -32602,
+  internal: -32603,
 };
 
 type Request = {
@@ -27,9 +29,11 @@ class RpcError extends Error {
   }
 }
 
-const [dataFile, pageSizeText] = process.argv.slice(2);
+const [dataFile, pageSizeText, receivedFile] = process.argv.slice(2);
 if (!dataFile) {
-  console.error("Usage: bun dev/things/fake-server.ts <data-file> [page-size]");
+  console.error(
+    "Usage: bun dev/things/fake-server.ts <data-file> [page-size] [received-file]",
+  );
   process.exit(2);
 }
 const pageSize = Number(pageSizeText ?? DEFAULT_PAGE_SIZE);
@@ -40,11 +44,8 @@ if (!Number.isInteger(pageSize) || pageSize < 1) {
   process.exit(2);
 }
 
-const tools = new FakeTools(
-  (await Bun.file(dataFile).json()) as FakeThingsData,
-  pageSize,
-  saveData,
-);
+const startData = await loadData(dataFile);
+const tools = new FakeTools(startData, pageSize, saveData);
 const TOOL_HANDLERS: Record<string, ToolHandler> = {
   FindItems: (args) => tools.findItems(args),
   CreateOrUpdateItems: (args) => tools.createOrUpdateItems(args),
@@ -52,7 +53,14 @@ const TOOL_HANDLERS: Record<string, ToolHandler> = {
 let isInitialized = false;
 
 for await (const line of console) {
+  if (receivedFile) await appendFile(receivedFile, `${line}\n`);
   if (line.trim() !== "") await answer(line);
+}
+
+async function loadData(file: string): Promise<FakeThingsData> {
+  const saved = Bun.file(file);
+  if (!(await saved.exists())) return buildFakeThingsData();
+  return (await saved.json()) as FakeThingsData;
 }
 
 async function saveData(data: FakeThingsData): Promise<void> {
@@ -68,7 +76,11 @@ async function answer(line: string): Promise<void> {
     });
   if (request.id === undefined) return;
   try {
-    reply({ id: request.id, result: await handle(request) });
+    const result = await handle(request);
+    if (isCallTo(startData.faults?.silentOn, request)) return;
+    if (isCallTo(startData.faults?.failsAfter, request))
+      throw new RpcError(RPC_ERRORS.internal, "Internal error");
+    reply({ id: request.id, result });
   } catch (error) {
     if (!(error instanceof RpcError)) throw error;
     reply({
@@ -76,6 +88,13 @@ async function answer(line: string): Promise<void> {
       error: { code: error.code, message: error.message },
     });
   }
+}
+
+function isCallTo(
+  tool: string | undefined,
+  { method, params }: Request,
+): boolean {
+  return tool !== undefined && method === "tools/call" && params?.name === tool;
 }
 
 function parseRequest(line: string): Request | undefined {

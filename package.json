@@ -18,7 +18,8 @@
     "test:rebuild": "PRJSYNC_MIRROR_TESTS=1 bun --no-env-file test ./dev/mirror/mirror.test.ts",
     "fmt": "bun fmt --no-script src dev lint",
     "build": "bun --no-env-file dev/build/build.ts",
-    "build:release": "bun --no-env-file dev/build/build.ts --release"
+    "build:release": "bun --no-env-file dev/build/build.ts --release",
+    "build:things-check": "bun --no-env-file dev/build/build.ts --release --things-check"
   },
   "devDependencies": {
     "@types/bun": "1.5.0"

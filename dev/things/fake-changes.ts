@@ -1,8 +1,8 @@
 import { invalid } from "./fake-refusal.ts";
-import type { ThingsItem } from "./find-items-client.ts";
+import type { ThingsItem } from "../../src/things/items.ts";
 
 type Args = Record<string, unknown>;
-type Change = {
+export type Change = {
   type: string;
   operation?: string;
   id?: string;

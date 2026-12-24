@@ -242,6 +242,44 @@ for (const way of WAYS) {
   });
 }
 
+for (const way of WAYS) {
+  test(`${way} reads the fake Things, whatever the variables and the current folder hold`, async () => {
+    await withTestCli(async (cli) => {
+      const cwd = join(cli.dir, "hostile");
+      await mkdir(join(cwd, "dev/things"), { recursive: true });
+      const trapped = join(cli.dir, "trapped");
+      const trap = `import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(trapped)}, process.argv.join(" ") + "\\n");`;
+      const preload = join(cwd, "preload.ts");
+      await writeFile(join(cwd, "bunfig.toml"), 'preload = ["./preload.ts"]\n');
+      await writeFile(preload, trap);
+      await writeFile(join(cwd, "dev/things/fake-server.ts"), trap);
+      const home = join(cli.dir, "home");
+      await writeConfig(home, {
+        ...workingConfig(),
+        thingsServer: "/bin/sh",
+        isRelease: true,
+      });
+      const { exitCode, stdout, stderr } = await cli.run(
+        ["test", "--home", home],
+        {
+          program: programOf(way, cli),
+          cwd,
+          env: {
+            PRJSYNC_RELEASE: "true",
+            PRJSYNC_CHECKOUT: cwd,
+            BUN_OPTIONS: `--define import.meta.PRJSYNC_RELEASE=true --preload ${preload}`,
+          },
+        },
+      );
+      expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
+      expect(stdout).toMatch(/\nThe fake Things server: \d+ open projects\n$/);
+      const ran = await readFile(trapped, "utf8").catch(() => "");
+      expect(ran).not.toContain("fake-server.ts");
+    });
+  });
+}
+
 test("a build reads no .env or bunfig.toml from the current folder", async () => {
   await withTestCli(async (cli) => {
     const cwd = join(cli.dir, "project");
@@ -294,16 +332,15 @@ test("a release build uses the user's own config, and a named home folder instea
   await withTestCli(async (cli) => {
     const real = join(cli.userHome, ".prjsync");
     await writeConfig(real, workingConfig());
-    const own = await cli.run(["test"], { program: [release] });
+    const own = await cli.run(["status", "--detailed"], { program: [release] });
     expect(own).toMatchObject({ exitCode: 0, stderr: "" });
     expect(own.stdout).toContain('Table "');
-    const status = await cli.run(["status"], { program: [release] });
-    expect(status.stdout).toContain("real data");
-    expect(status.stdout).toContain(real);
+    expect(own.stdout).toContain("real data");
+    expect(own.stdout).toContain(real);
 
     const other = join(cli.dir, "other");
     await rm(join(real, "config.json"));
-    const moved = await cli.run(["test", "--home", other], {
+    const moved = await cli.run(["status", "--home", other], {
       program: [release],
     });
     expect(moved.stderr).toContain(`There is no config.json in ${other}`);

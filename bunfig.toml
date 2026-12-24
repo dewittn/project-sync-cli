@@ -29,17 +29,22 @@ files = ["src/**"]
 "no-restricted-syntax" = [
   "error",
   { selector = "ImportExpression", message = "Import at the top of the file, where the linter checks it." },
-  { selector = "MemberExpression[object.type='MetaProperty'][property.name='require']", message = "Import at the top of the file, where the linter checks it." },
-  { selector = "CallExpression[callee.name='require']", message = "Import at the top of the file, where the linter checks it." },
-]
-"no-restricted-properties" = [
-  "error",
-  { object = "process", property = "getBuiltinModule", message = "Import at the top of the file, where the linter checks it." },
+  { selector = "MemberExpression[object.type='MetaProperty']:not([computed=false][property.name=/^(dir|PRJSYNC_[A-Z_]+)$/])", message = "Only import.meta.dir and the values set by a build are allowed." },
+  { selector = ":not(MemberExpression) > MetaProperty", message = "Name the member of import.meta where it is used." },
+  { selector = "MemberExpression[object.name='process']:not([computed=false][property.name=/^(argv|env|execPath|exitCode|pid|stderr|stdin|stdout)$/])", message = "This member of process is not on the list. Some of the others start a program or load code." },
+  { selector = ":not(MemberExpression) > Identifier[name='process']", message = "Name the member of process where it is used." },
 ]
 "no-restricted-globals" = [
   "error",
   { name = "Bun", message = "Use the node: modules. Bun.write can upload." },
   { name = "globalThis", message = "Name the global itself." },
+  { name = "global", message = "Name the global itself." },
+  { name = "self", message = "Name the global itself." },
+  { name = "require", message = "Import at the top of the file, where the linter checks it." },
+  { name = "module", message = "Import at the top of the file, where the linter checks it." },
+  { name = "eval", message = "The linter can't check code in a text." },
+  { name = "Function", message = "The linter can't check code in a text." },
+  { name = "Worker", message = "Only src/things/server.ts starts programs." },
   { name = "fetch", message = "Only src/nocodb/nocodb.ts uses the network." },
   { name = "WebSocket", message = "Only src/nocodb/nocodb.ts uses the network." },
   { name = "EventSource", message = "Only src/nocodb/nocodb.ts uses the network." },
@@ -48,7 +53,7 @@ files = ["src/**"]
 "no-restricted-imports" = [
   "error",
   { patterns = [
-    { regex = "^(?!\\.|node:(path|util|readline|stream)$)", message = "Files are opened in src/home/, the network in src/nocodb/nocodb.ts." },
+    { regex = "^(?!\\.|node:(path|util|readline|stream)$)", message = "Files are opened in src/home/, the network in src/nocodb/nocodb.ts, programs in src/things/server.ts." },
   ] },
 ]
 
@@ -56,17 +61,59 @@ files = ["src/**"]
 files = ["src/nocodb/nocodb.ts"]
 
 [lint.overrides.rules]
-"no-restricted-globals" = "off"
+"no-restricted-globals" = [
+  "error",
+  { name = "Bun", message = "Use the node: modules. Bun.write can upload, and Bun.spawn starts programs." },
+  { name = "globalThis", message = "Name the global itself." },
+  { name = "global", message = "Name the global itself." },
+  { name = "self", message = "Name the global itself." },
+  { name = "require", message = "Import at the top of the file, where the linter checks it." },
+  { name = "module", message = "Import at the top of the file, where the linter checks it." },
+  { name = "eval", message = "The linter can't check code in a text." },
+  { name = "Function", message = "The linter can't check code in a text." },
+  { name = "Worker", message = "Only src/things/server.ts starts programs." },
+]
 
 [[lint.overrides]]
-files = ["src/release.ts", "src/home/**", "src/**/*.test.ts"]
+files = ["src/things/server.ts"]
 
 [lint.overrides.rules]
-"no-restricted-imports" = "off"
+"no-restricted-imports" = [
+  "error",
+  { patterns = [
+    { regex = "^(?!\\.|node:(path|child_process)$)", message = "This file starts the Things server and does nothing else." },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["src/release.ts", "src/home/**"]
+
+[lint.overrides.rules]
+"no-restricted-imports" = [
+  "error",
+  { paths = [{ name = "bun", allowImportNames = ["isStandaloneExecutable"], message = "Only src/things/server.ts starts programs." }], patterns = [{ regex = "^(?!\\.|bun$|node:(path|os|fs/promises)$)", message = "Only src/things/server.ts starts programs." }] },
+]
+
+[[lint.overrides]]
+files = ["src/home/**"]
+
+[lint.overrides.rules]
+"no-restricted-syntax" = [
+  "error",
+  { selector = "ImportExpression", message = "Import at the top of the file, where the linter checks it." },
+  { selector = "MemberExpression[object.type='MetaProperty']:not([computed=false][property.name=/^(dir|PRJSYNC_[A-Z_]+)$/])", message = "Only import.meta.dir and the values set by a build are allowed." },
+  { selector = ":not(MemberExpression) > MetaProperty", message = "Name the member of import.meta where it is used." },
+  { selector = "MemberExpression[object.name='process']:not([computed=false][property.name=/^(argv|env|execPath|exit|exitCode|kill|off|on|pid|stderr|stdin|stdout)$/])", message = "This member of process is not on the list. Some of the others start a program or load code." },
+  { selector = ":not(MemberExpression) > Identifier[name='process']", message = "Name the member of process where it is used." },
+  { selector = "CallExpression[callee.object.name='process'][callee.property.name='kill']:not([arguments.length=2][arguments.1.raw='0'])", message = "Only process.kill(pid, 0) is allowed, which asks whether a process is alive." },
+  { selector = ":not(CallExpression) > MemberExpression[object.name='process'][property.name='kill']", message = "Only process.kill(pid, 0) is allowed, which asks whether a process is alive." },
+  { selector = "CallExpression > MemberExpression[object.name='process'][property.name='kill'].arguments", message = "Only process.kill(pid, 0) is allowed, which asks whether a process is alive." },
+]
 
 [[lint.overrides]]
 files = ["src/**/*.test.ts"]
 
 [lint.overrides.rules]
+"no-restricted-imports" = "off"
 "no-restricted-globals" = "off"
 "no-restricted-syntax" = "off"

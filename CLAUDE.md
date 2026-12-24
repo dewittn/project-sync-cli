@@ -35,14 +35,21 @@ container, token or export file.
 
 ## Test data and real data
 
-Only a release build reaches `~/.prjsync` or a NocoDB that is not on this Mac.
-Source, tests and an ordinary build use `dev-data/test-home/`. No flag, variable
-or config value changes that, and no change may add one.
+Only a release build reaches `~/.prjsync`, a NocoDB that is not on this Mac, or
+the real Things. Source, tests and an ordinary build use `dev-data/test-home/`
+and the fake Things server. No flag, variable or config value changes that, and
+no change may add one. A test may run a release build, but only a command that
+does not open Things, so not `test`.
 
 - `src/release.ts` decides which kind of program is running.
 - `src/home/` is the only place that opens files. It refuses the real folder.
 - `src/nocodb/nocodb.ts` is the only place that uses the network. It refuses
   other hosts.
+- `src/things/server.ts` is the only place that starts a program. It starts the
+  fake server unless this is a release build.
+- The linter allows only the members of `process` and `import.meta` on its list.
+  Others start programs or load code. Only `src/home/` may also use `process.on`,
+  `off`, `exit`, and `kill` with the signal 0, for the lock of a run.
 - The linter refuses `fetch`, `Bun`, other modules and the usual ways around an
   import elsewhere in `src/`. That catches honest mistakes, not code written to
   get past it, so read every change with this in mind.
@@ -67,6 +74,30 @@ is `no`, `maybe` or `yes`. Never repeat a create on `maybe` or `yes` without
 looking for the record first. An error without `written` is a mistake in
 prjsync: treat it as `maybe`.
 
+## Things
+
+All access goes through the MCP server in Things 3.26. The Things database file
+is never opened. `src/things/allowed-calls.ts` checks every call before it is
+sent: `FindItems`, and `CreateOrUpdateItems` for the tags or the notes of one
+project, or for one new project. All changes go through `#change` in
+`src/things/project-writer.ts`.
+
+- An answer leaves out fields that are false or empty, so a renamed field looks
+  like an empty one. The read stops when no project at all has a title,
+  notes, tags or an area. One project without a title gets an empty one.
+- A write returns a failure instead of throwing it, so one failure doesn't stop
+  the others. The failure holds `written`, as for NocoDB. Each write is confirmed
+  by reading the project back.
+- A new project is sent with an id of our own, and `assignedIDs` in the answer
+  gives the real one. The order of an answer means nothing. An id that was there
+  before the creation is never returned.
+- When Things lists other changed items in `effects`, the result names them in
+  `alsoChanged`. Every caller has to look at it.
+- `dev/things/check-writes.ts` tries the writes on the real Things. Only the owner
+  may allow that. See `dev/README.md`.
+- When you break `src/things/server.ts` on purpose to test it, change the path of
+  the real program first. The tests would write to the real Things otherwise.
+
 ## Layout
 
 - `src/main.ts`: reads the arguments and starts a command
@@ -74,6 +105,7 @@ prjsync: treat it as `maybe`.
 - `src/commands/`: `config`, `map`, `status`, `test`
 - `src/settings/`: the config file, and flag, variable, file, default in that order
 - `src/nocodb/`: the client
+- `src/things/`: the Things adapter. `things.ts` is what other code uses
 - `src/output/`: result, progress, warnings, errors and `prjsync.log`
 - `src/prompts/`: questions in the terminal
 - `dev/`: the local NocoDB, the fake NocoDB, the fake Things server and the

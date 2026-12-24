@@ -1,63 +1,116 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { ThingsItem } from "../../src/things/items.ts";
+import { McpSession } from "../../src/things/mcp-session.ts";
+import type { FakeServer } from "../../src/things/server.ts";
+import { Things } from "../../src/things/things.ts";
+import { THINGS_CASES } from "../scenarios/scenarios.ts";
 import { withScratchDir } from "../scratch-dir.ts";
-import { type FakeThingsData, writeFakeThingsData } from "./fake-data.ts";
-import { McpSession } from "./mcp-session.ts";
+import {
+  buildFakeThingsData,
+  type FakeThingsData,
+  type Faults,
+} from "./fake-data.ts";
 
-const FAKE_SERVER = join(import.meta.dir, "fake-server.ts");
-const RECORD_THEN_SERVE = 'sent=$1; shift; tee "$sent" | "$@"';
+const SHORT_DELAYS_MS = [0, 5, 10];
+const HANDSHAKE =
+  '{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-06-18"}}';
 
 type FakeOptions = {
-  allowedTools?: string[];
   pageSize?: number;
+  faults?: Faults;
   change?: (data: FakeThingsData) => void;
+  timeoutMs?: number;
 };
 
-export type FakeThings = {
-  session: McpSession;
-  command: string[];
-  sentText: () => Promise<string>;
+type Files = {
+  fake: FakeServer;
+  received: () => Promise<Record<string, unknown>[]>;
+  items: () => Promise<ThingsItem[]>;
 };
 
-export async function withFakeThings(
+export type FakeThings = Omit<Files, "fake"> & { things: Things };
+
+export async function withFakeServer(
   options: FakeOptions,
-  work: (fake: FakeThings) => Promise<void>,
+  work: (fake: { session: McpSession }) => Promise<void>,
 ): Promise<void> {
-  const {
-    allowedTools = ["FindItems", "CreateOrUpdateItems"],
-    pageSize = 50,
-    change,
-  } = options;
-  await withScratchDir(async (dir) => {
-    const dataFile = join(dir, "things.json");
-    const sentFile = join(dir, "sent.jsonl");
-    await writeFakeThingsData(dataFile);
-    if (change) await changeData(dataFile, change);
-    const serve = [
-      process.execPath,
-      "--no-env-file",
-      FAKE_SERVER,
-      dataFile,
-      String(pageSize),
-    ];
-    const command = ["sh", "-c", RECORD_THEN_SERVE, "sh", sentFile, ...serve];
-    const session = await McpSession.open({ command, allowedTools });
+  await withFakeFiles(options, async ({ fake }) => {
+    const session = await McpSession.open({
+      fake: { ...fake, skipsCheck: true },
+    });
     try {
-      await work({
-        session,
-        command,
-        sentText: () => Bun.file(sentFile).text(),
-      });
+      await work({ session });
     } finally {
       await session.close();
     }
   });
 }
 
-async function changeData(
-  file: string,
-  change: (data: FakeThingsData) => void,
+export async function withFakeThings(
+  options: FakeOptions,
+  work: (fake: FakeThings) => Promise<void>,
 ): Promise<void> {
-  const data = (await Bun.file(file).json()) as FakeThingsData;
-  change(data);
-  await Bun.write(file, JSON.stringify(data));
+  const { timeoutMs } = options;
+  await withFakeFiles(options, async ({ fake, ...files }) => {
+    const things = await Things.open({
+      fake,
+      timeoutMs,
+      retryDelaysMs: SHORT_DELAYS_MS,
+    });
+    try {
+      await work({ things, ...files });
+    } finally {
+      await things.close();
+    }
+  });
+}
+
+export async function withFakeFiles(
+  { pageSize = 50, faults, change }: FakeOptions,
+  work: (files: Files) => Promise<void>,
+): Promise<void> {
+  await withScratchDir(async (dir) => {
+    const dataFile = join(dir, "things.json");
+    const receivedFile = join(dir, "received.jsonl");
+    const data = { ...buildFakeThingsData(), faults };
+    change?.(data);
+    await Bun.write(dataFile, JSON.stringify(data));
+    await work({
+      fake: {
+        script: "fake-server.ts",
+        args: [dataFile, String(pageSize), receivedFile],
+      },
+      received: () => receivedCalls(receivedFile),
+      items: async () =>
+        ((await Bun.file(dataFile).json()) as FakeThingsData).items,
+    });
+  });
+}
+
+export function scriptedServer(...answers: string[]): FakeServer {
+  return { script: "scripted-server.ts", args: answers };
+}
+
+export function answeringServer(...results: unknown[]): FakeServer {
+  return scriptedServer(
+    HANDSHAKE,
+    ...results.map(
+      (result) => `{"jsonrpc":"2.0","id":0,"result":${JSON.stringify(result)}}`,
+    ),
+  );
+}
+
+export function itemOfCase(data: FakeThingsData, name: string): ThingsItem {
+  const { project } = THINGS_CASES.find((entry) => entry.name === name)!;
+  return data.items.find(({ id }) => id === project.id)!;
+}
+
+async function receivedCalls(file: string): Promise<Record<string, unknown>[]> {
+  return (await readFile(file, "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter(({ method }) => method === "tools/call")
+    .map(({ params }) => params as Record<string, unknown>);
 }
