@@ -60,7 +60,9 @@ test("An open project with a closed record: the summary names it, and also gone 
       );
       const label =
         "\nRecords without a project that were not added to Things: 1";
-      expect(text).toContain(`${label}\nOpen issues`);
+      expect(text).toContain(
+        `${label}\n  Projects that would be created in Things: 1. That is more than the limit of 0, so none is. If they are all right, raise "maxNewThingsProjects" in config.json.\nOpen issues`,
+      );
       expect(renderSync(result, true)).toContain(
         `${label}\n  Fly a kite: record 5. `,
       );

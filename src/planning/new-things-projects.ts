@@ -54,7 +54,7 @@ export function planNewThingsProjects(
     }));
   const free = considered.filter(({ hold }) => !hold);
   const isOverLimit = free.length > maxNewThingsProjects;
-  const overLimit = `${free.length} projects would be created in Things, which is more than the limit of ${maxNewThingsProjects}, so none is.`;
+  const overLimit = `Projects that would be created in Things: ${free.length}. That is more than the limit of ${maxNewThingsProjects}, so none is.`;
 
   return {
     newThingsProjects: isOverLimit

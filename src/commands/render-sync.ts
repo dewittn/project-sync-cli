@@ -79,6 +79,15 @@ function renderAttention(
       ]),
       isVerbose,
     ),
+    ...renderLimit(heldBack),
+  ];
+}
+
+function renderLimit(heldBack: PlanReport["heldBack"]): string[] {
+  const held = heldBack.find(({ cause }) => cause === "limit");
+  if (!held) return [];
+  return [
+    `  ${held.why} If they are all right, raise "maxNewThingsProjects" in config.json.`,
   ];
 }
 

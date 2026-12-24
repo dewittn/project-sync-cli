@@ -4,13 +4,13 @@ export type AgreedText = { text: string; why: string; isMerged: boolean };
 
 const BETWEEN_MERGED = "\n\n";
 const RULE_LINE = /^[ \t]*([-*_])([ \t]*\1){2,}[ \t]*$/gmu;
-const LINE_MARKS = /^[ \t]*((?:[-*+•>]|#{1,6})[ \t]+)+/gmu;
+const LINE_MARKS = /^[ \t]*((?:[-*•>]|#{1,6})[ \t]+)+/gmu;
 const OPEN_BOX = /\[[ \t]*\]/gu;
 const CHECKED_BOX = /\[[xX]\]/gu;
-const STRONG_AROUND = /^(\*\*|__|~~)+|(\*\*|__|~~)+$/gu;
-const PUNCTUATION_BEFORE = /^(~~|[\p{Ps}\p{Pi}\p{Pf}"'`*_¿¡])+/u;
+const STRONG_AROUND = /^(\*\*|__)+|(\*\*|__)+$/gu;
+const PUNCTUATION_BEFORE = /^[\p{Ps}\p{Pi}\p{Pf}"'`*_¿¡]+/u;
 const PUNCTUATION_AFTER =
-  /(~~|[\p{Pe}\p{Pi}\p{Pf}"'`*_.,;:!?…。、，！？；：])+$/u;
+  /[\p{Pe}\p{Pi}\p{Pf}"'`*_.,;:!?…。、，！？；：]+$/u;
 const ENDS_BEFORE = /(^|\s)[([{"'“‘«¿¡]*$/;
 const STARTS_AFTER = /^[)\]}"'”’».,;:!?…]*(\s|$)/;
 const ENDS_WITH_UNSPACED_MARK = /[。！？；、「」『』（）]$/;
