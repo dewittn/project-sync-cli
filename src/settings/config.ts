@@ -13,6 +13,8 @@ export type Config = {
   projectName?: string;
   tableId?: string;
   fieldMappings: FieldMappings;
+  similarityThreshold?: number;
+  maxNewThingsProjects?: number;
   otherKeys: Record<string, unknown>;
 };
 
@@ -37,6 +39,8 @@ export async function loadConfigIfAny(home: Home): Promise<Config | undefined> {
     projectName,
     tableId,
     fieldMappings = {},
+    similarityThreshold,
+    maxNewThingsProjects,
     ...rest
   } = values;
   for (const [key, value] of Object.entries({
@@ -50,6 +54,13 @@ export async function loadConfigIfAny(home: Home): Promise<Config | undefined> {
   }
   if (!isMappings(fieldMappings))
     throw unusable(home, '"fieldMappings" does not map names to names');
+  if (!isOptional(similarityThreshold, isThreshold))
+    throw unusable(
+      home,
+      '"similarityThreshold" is not a number above 0 and up to 1',
+    );
+  if (!isOptional(maxNewThingsProjects, isCount))
+    throw unusable(home, '"maxNewThingsProjects" is not a whole number');
 
   return {
     nocodbUrl: nocodbUrl as string | undefined,
@@ -57,6 +68,8 @@ export async function loadConfigIfAny(home: Home): Promise<Config | undefined> {
     projectName: projectName as string | undefined,
     tableId: tableId as string | undefined,
     fieldMappings,
+    similarityThreshold,
+    maxNewThingsProjects,
     otherKeys: Object.fromEntries(
       Object.entries(rest).filter(([key]) => !DROPPED_KEYS.includes(key)),
     ),
@@ -91,6 +104,21 @@ function unusable(home: Home, cause: string): Failure {
   return new Failure(
     `${CONFIG_FILE} in ${home.folder} cannot be used: ${cause}.`,
   );
+}
+
+function isOptional(
+  value: unknown,
+  isValid: (value: number) => boolean,
+): value is number | undefined {
+  return value === undefined || (typeof value === "number" && isValid(value));
+}
+
+function isThreshold(value: number): boolean {
+  return value > 0 && value <= 1;
+}
+
+function isCount(value: number): boolean {
+  return Number.isInteger(value) && value >= 0;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

@@ -88,3 +88,23 @@ dist/release/check-things-writes "<title>" [area]
 ## Scenarios
 
 `scenarios/scenarios.ts` holds every invented project and record. `SCENARIOS` have an expected result: `create project` means in Things, `create record` means in NocoDB. `THINGS_CASES` are projects without a record, for what the Things read has to handle. This repo is public, so don't put real projects in it.
+
+A scenario's `alsoRaises` names the kinds of issue that come with its result. The exact match raises `notes_merged`, because its note and Goal hold different text that was never synced.
+
+`planning/` turns the scenarios into input for the planner, applies a plan to plain data in memory, and generates inputs from a fixed seed.
+
+## Matching cases
+
+`bun --no-env-file dev/cases/check-cases.ts [file] [threshold]` compares the planner's automatic decisions with a person's answers. It reads `dev-data/matching-cases.json` and uses the default similarity threshold unless you name others. It prints how many decisions agree and lists each contradiction. The exit code is 1 when there is a contradiction and 2 when the file can't be used.
+
+The file is a JSON list. `cases/example-cases.json` is an invented example.
+
+| Key        | What it holds                                                                                                                                                             |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`     | What the output calls the case                                                                                                                                            |
+| `about`    | `project` when the first project needed an answer, `record` when the first record did                                                                                     |
+| `projects` | Things projects: `title`, and if needed `state` (`open` unless given, `completed`, `canceled`, `repeating`, `trashed`) and `id` (`Case1`, `Case2` and so on unless given) |
+| `records`  | NocoDB records: `id` (a number), `title`, and if needed `status` (`Backlog` unless given) and `uuid`                                                                      |
+| `answer`   | `{ "choice": "link", "record": 11 }`, or a `choice` of `create`, `ignore` or `ask`. `ask` means a person has to decide.                                                   |
+
+For a case about a record, `create` means a project in Things. `ignore` means that nothing should change. A case in which the planner raises an issue is counted as left to a person and never contradicts an answer. When the planner changes nothing and asks nobody, as with a closed record or a record that is held back, its decision is `ignore`, so any other answer is a contradiction. List every project and record that matters to a case, because the planner sees nothing else.

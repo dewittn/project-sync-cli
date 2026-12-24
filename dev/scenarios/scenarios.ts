@@ -31,6 +31,7 @@ export type Scenario = {
   things: ThingsProject[];
   records: NocoRecord[];
   expected: ExpectedResult;
+  alsoRaises?: string[];
 };
 
 export type ThingsCase = {
@@ -76,6 +77,7 @@ export const SCENARIOS: Scenario[] = [
       },
     ],
     expected: "update",
+    alsoRaises: ["notes_merged"],
   },
   {
     name: "renamed project",

@@ -93,10 +93,10 @@ function renderInvalid(invalid: [string, string][]): string[] {
   if (!invalid.length) return [];
   return [
     "",
-    styleText("bold", "⚠️  Invalid Mappings (ignored):"),
+    styleText("bold", "⚠️  Invalid Mappings (they stop every sync):"),
     styleText(
       "yellow",
-      "  The following mappings use invalid Things properties and will be ignored:",
+      "  The following mappings use invalid Things properties. No sync runs until they are removed:",
     ),
     ...invalid.map(
       ([field, property]) =>

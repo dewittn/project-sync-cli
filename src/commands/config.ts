@@ -20,7 +20,11 @@ const HELP = `Usage: prjsync config [options]
   --nocodb-url <url>       Save the NocoDB address
   --nocodb-token <token>   Save the NocoDB token. --set keeps it out of your shell's history.
   --base-name <name>       Save the name of the NocoDB base, shown by --show
-  --table-id <id>          Save the table's ID`;
+  --table-id <id>          Save the table's ID
+
+Only in config.json:
+  similarityThreshold      How similar two titles must be to need a decision, above 0 and up to 1 (0.4)
+  maxNewThingsProjects     The most projects one sync may create in Things (5)`;
 
 export const configCommand: Command = {
   summary: "Show or change the settings",

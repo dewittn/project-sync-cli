@@ -1,0 +1,43 @@
+[
+  {
+    "name": "renamed while planning",
+    "about": "project",
+    "projects": [{ "title": "Build a cedar birdhouse" }],
+    "records": [
+      { "id": 11, "title": "Build a birdhouse", "status": "Backlog" },
+      { "id": 12, "title": "Learn chess", "status": "On Deck" }
+    ],
+    "answer": { "choice": "link", "record": 11 }
+  },
+  {
+    "name": "same title in another case",
+    "about": "project",
+    "projects": [{ "title": "Paint the garden gate" }],
+    "records": [{ "id": 21, "title": "paint the Garden gate" }],
+    "answer": { "choice": "link", "record": 21 }
+  },
+  {
+    "name": "next round of a course",
+    "about": "project",
+    "projects": [
+      { "title": "Pottery course round 3" },
+      { "title": "Pottery course round 2", "state": "completed" }
+    ],
+    "records": [
+      {
+        "id": 31,
+        "title": "Pottery course round 2",
+        "status": "Completed: 2026",
+        "uuid": "Case2"
+      }
+    ],
+    "answer": { "choice": "create" }
+  },
+  {
+    "name": "record that stays in NocoDB only",
+    "about": "record",
+    "projects": [],
+    "records": [{ "id": 41, "title": "Collect lighthouse stamps" }],
+    "answer": { "choice": "ignore" }
+  }
+]

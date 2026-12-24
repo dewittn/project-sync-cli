@@ -22,6 +22,8 @@ test("used keys keep their names, and old ones are gone after a save", async () 
       tableId: "mtable",
       fieldMappings: { "Project Name": "title" },
       baseId: "pbase",
+      similarityThreshold: 0.7,
+      maxNewThingsProjects: 2,
     };
     const file = await writeConfig(dir, {
       ...used,
@@ -58,6 +60,12 @@ test.each([
   ['{ "nocodbUrl": 5 }', '"nocodbUrl" is not text'],
   [`{ "nocodbToken": ["${TOKEN}"] }`, '"nocodbToken" is not text'],
   ['{ "fieldMappings": { "Goal": 1 } }', '"fieldMappings" does not map'],
+  ['{ "similarityThreshold": "0.7" }', '"similarityThreshold" is not'],
+  ['{ "similarityThreshold": 0 }', '"similarityThreshold" is not'],
+  ['{ "similarityThreshold": 1.1 }', '"similarityThreshold" is not'],
+  ['{ "maxNewThingsProjects": -1 }', '"maxNewThingsProjects" is not'],
+  ['{ "maxNewThingsProjects": 1.5 }', '"maxNewThingsProjects" is not'],
+  ['{ "maxNewThingsProjects": null }', '"maxNewThingsProjects" is not'],
   ['{ "nocodbToken": "with\\nbreak" }', "character that a request cannot"],
 ])(
   "a config holding %p stops with its cause, and no token",

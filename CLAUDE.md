@@ -98,6 +98,32 @@ project, or for one new project. All changes go through `#change` in
 - When you break `src/things/server.ts` on purpose to test it, change the path of
   the real program first. The tests would write to the real Things otherwise.
 
+## Planning
+
+`makePlan` in `src/planning/make-plan.ts` decides what a sync should change. It
+gets everything as data and returns a plan as plain data. A test refuses the
+clock, the network, files and field names in that folder: only the mapping names
+fields.
+
+- Applying a plan and planning again must give nothing. The tests check this on
+  generated inputs, so run them after any change to a rule.
+- Titles are matched as they will be after the run. A record about to be renamed
+  counts under its new name, or the next run would decide differently.
+- A run may stop after any single write. Planning again must then end where the
+  complete run ends, so a rule may not depend on what an earlier write of the
+  same run changed. A similar title counts only between a project and a record
+  that both have no partner. The same title always counts, and so do the same
+  letters with other spaces, signs or accents. Those are never linked without a
+  person.
+- When several records carry one project's UUID, each candidate's `clears` lists
+  the records that lose it when that candidate is chosen. The planner clears
+  nothing itself.
+- `src/planning/similarity.ts` scores titles. Numbers that differ make two
+  projects. A question too many is cheap and a duplicate is not, so the
+  threshold is 0.4. The table of cases in its test shows what falls where.
+- Two settings are only in `config.json`: `similarityThreshold` (0.4) and
+  `maxNewThingsProjects` (5).
+
 ## Layout
 
 - `src/main.ts`: reads the arguments and starts a command
@@ -105,6 +131,7 @@ project, or for one new project. All changes go through `#change` in
 - `src/commands/`: `config`, `map`, `status`, `test`
 - `src/settings/`: the config file, and flag, variable, file, default in that order
 - `src/nocodb/`: the client
+- `src/planning/`: decides what a sync should change
 - `src/things/`: the Things adapter. `things.ts` is what other code uses
 - `src/output/`: result, progress, warnings, errors and `prjsync.log`
 - `src/prompts/`: questions in the terminal

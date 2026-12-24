@@ -15,7 +15,12 @@ export type Settings = {
   projectName?: string;
   tableId?: string;
   fieldMappings: FieldMappings;
+  similarityThreshold: number;
+  maxNewThingsProjects: number;
 };
+
+export const DEFAULT_SIMILARITY_THRESHOLD = 0.4;
+export const DEFAULT_MAX_NEW_THINGS_PROJECTS = 5;
 
 type Environment = Record<string, string | undefined>;
 
@@ -51,6 +56,10 @@ export function resolveSettings(
     projectName: config.projectName,
     tableId: givenValue("table-id", flags, environment) ?? config.tableId,
     fieldMappings: config.fieldMappings,
+    similarityThreshold:
+      config.similarityThreshold ?? DEFAULT_SIMILARITY_THRESHOLD,
+    maxNewThingsProjects:
+      config.maxNewThingsProjects ?? DEFAULT_MAX_NEW_THINGS_PROJECTS,
   };
   refuseTokenInSettings(settings);
   return settings;

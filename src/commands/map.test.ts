@@ -62,11 +62,13 @@ test("--list draws the mappings and the table's fields", async () => {
 test("--list shows and logs a mapping to a property that Things lacks", async () => {
   await withMappings({ Goal: "color" }, async ({ run, testHome }) => {
     const { stdout } = await run(["map", "-l"]);
-    expect(stdout).toContain("Invalid Mappings (ignored)");
+    expect(stdout).toContain("Invalid Mappings (they stop every sync)");
+    expect(stdout).toContain("No sync runs until they are removed");
+    expect(stdout).not.toContain("ignored");
     expect(stdout).toContain("Things.color      → NocoDB.Goal");
     expect((await readLog(testHome))[0]).toMatchObject({
       level: "warning",
-      message: expect.stringContaining('"Goal" to "color" is ignored'),
+      message: expect.stringContaining('"Goal" to "color" stops every sync'),
     });
   });
 });

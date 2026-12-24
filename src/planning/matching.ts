@@ -1,0 +1,168 @@
+import type { OpenProject } from "../things/projects.ts";
+import type { PlanningInput } from "./input.ts";
+import { compareIds } from "./order.ts";
+import type { Pairs, TitledRecord } from "./pairs.ts";
+import type { Candidate, Holder, ProjectRef, RecordRef } from "./plan.ts";
+import type { SyncRecord } from "./records.ts";
+import { cleanText } from "./texts.ts";
+
+type UnsureKind = "unmatched_project" | "ambiguous_match" | "uuid_conflict";
+
+export type Match =
+  | { decision: "update" | "link" | "leave alone"; record: SyncRecord }
+  | { decision: "create" | "ignored" | "untitled" }
+  | {
+      decision: "issue";
+      kind: UnsureKind;
+      why: string;
+      candidates: Candidate[];
+      otherProjects: ProjectRef[];
+    };
+
+const MAX_CANDIDATES = 5;
+const STATES_THAT_KEEP: Holder["state"][] = ["open", "repeating"];
+
+export class Matcher {
+  readonly #pairs: Pairs;
+  readonly #ignored: Set<string>;
+  readonly #threshold: number;
+
+  constructor(
+    pairs: Pairs,
+    { ignored, limits }: Pick<PlanningInput, "ignored" | "limits">,
+  ) {
+    this.#pairs = pairs;
+    this.#ignored = new Set(ignored.projects);
+    this.#threshold = limits.similarityThreshold;
+  }
+
+  match(project: OpenProject): Match {
+    const carriers = this.#pairs.carriersOf(project);
+    const carriedBeside = ({ id }: RecordRef) =>
+      carriers.map(({ ref }) => ref).filter((ref) => ref.id !== id);
+    const [own, ...others] = carriers;
+    if (own && others.length)
+      return raise(
+        "ambiguous_match",
+        `${others.length + 1} records carry this project's UUID.`,
+        this.#rank(
+          project,
+          this.#pairs.titled.filter(
+            ({ record }) => record.projectId === project.id,
+          ),
+        ).map((one) => ({ ...one, clears: carriedBeside(one.record) })),
+      );
+    if (own)
+      return { decision: own.isClosed ? "leave alone" : "update", record: own };
+    if (this.#ignored.has(project.id)) return { decision: "ignored" };
+    if (!cleanText(project.title)) return { decision: "untitled" };
+    return this.#matchByTitle(project);
+  }
+
+  #matchByTitle(project: OpenProject): Match {
+    const sameTitle = this.#pairs.withTitle(project.title);
+    const [first, ...more] = sameTitle;
+    const rivals = this.#pairs
+      .rivalsOf(project)
+      .filter(
+        ({ title }) => !first || this.#pairs.isSameTitle(title, project.title),
+      )
+      .map(({ id, title }) => ({ id, title }));
+    if (first && this.#pairs.isLinked(first.record, project))
+      return { decision: "link", record: first.record };
+
+    const similar = this.#findSimilar(project);
+    const candidates = [...sameTitle, ...similar];
+    if (first && sameTitle.every(({ record }) => record.projectId))
+      return raise(
+        "uuid_conflict",
+        "The record with this title carries another project's UUID.",
+        this.#rank(project, candidates, "uuid_conflict"),
+      );
+    if (!first && similar.length)
+      return raise(
+        "unmatched_project",
+        this.#pairs.withLetters(project.title).length
+          ? "No record has this title, but at least one has the same letters, spaced or signed differently."
+          : "No record has this title, but at least one that belongs to no project is similar.",
+        this.#rank(project, similar),
+      );
+    if (more.length || rivals.length)
+      return raise(
+        "ambiguous_match",
+        describeCrowd(
+          rivals.length + 1,
+          sameTitle.length,
+          rivals.every(({ title }) =>
+            this.#pairs.isSameTitle(title, project.title),
+          ),
+        ),
+        this.#rank(project, candidates),
+        rivals,
+      );
+    if (first) return { decision: "leave alone", record: first.record };
+    return { decision: "create" };
+  }
+
+  #findSimilar({ title }: OpenProject): TitledRecord[] {
+    const sameTitle = this.#pairs.withTitle(title);
+    return this.#pairs.titled.filter(
+      (one) =>
+        !sameTitle.includes(one) &&
+        (this.#pairs.hasSameLetters(title, one.title) ||
+          (!this.#pairs.holderOf(one.record) &&
+            this.#pairs.compare(title, one.title).score >= this.#threshold)),
+    );
+  }
+
+  #rank(
+    project: OpenProject,
+    records: TitledRecord[],
+    kind?: UnsureKind,
+  ): Candidate[] {
+    return records
+      .map(({ record, title }) => {
+        const holder =
+          record.projectId === project.id ? null : this.#pairs.holderOf(record);
+        return {
+          record: { ...record.ref, title },
+          ...this.#pairs.compare(project.title, title),
+          holder,
+          canLink:
+            !holder ||
+            (kind === "uuid_conflict" &&
+              !STATES_THAT_KEEP.includes(holder.state)),
+          clears: [],
+        };
+      })
+      .toSorted(
+        (a, b) => b.score - a.score || compareIds(a.record.id, b.record.id),
+      )
+      .slice(0, MAX_CANDIDATES);
+  }
+}
+
+function raise(
+  kind: UnsureKind,
+  why: string,
+  candidates: Candidate[],
+  otherProjects: ProjectRef[] = [],
+): Match {
+  return { decision: "issue", kind, why, candidates, otherProjects };
+}
+
+function describeCrowd(
+  projects: number,
+  records: number,
+  isSameTitle: boolean,
+): string {
+  if (projects === 1) return `${records} records have this title.`;
+  const matching =
+    records === 0
+      ? "no record matches"
+      : records === 1
+        ? "one record matches"
+        : `${records} records match`;
+  const title = isSameTitle ? "this title" : "this title or its letters";
+  return `${projects} open projects have ${title}, and ${matching}.`;
+}

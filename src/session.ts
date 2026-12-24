@@ -3,6 +3,7 @@ import type { Home } from "./home/home.ts";
 import { NocoDb } from "./nocodb/nocodb.ts";
 import { Table } from "./nocodb/table.ts";
 import type { Report } from "./output/report.ts";
+import { checkFieldsExist } from "./planning/mapping.ts";
 import { type Config, loadConfig } from "./settings/config.ts";
 import {
   resolveSettings,
@@ -58,13 +59,7 @@ export function checkMappedFields(
   { title, fields }: Table,
   { fieldMappings }: Pick<Settings, "fieldMappings">,
 ): void {
-  const [unknown] = Object.keys(fieldMappings).filter(
-    (name) => !fields.includes(name),
-  );
-  if (unknown === undefined) return;
-  throw new Failure(
-    `The config maps the field "${unknown}", which the table "${title}" does not have. Remove it with \`prjsync map --remove "${unknown}"\`.`,
-  );
+  checkFieldsExist(title, fields, fieldMappings);
 }
 
 function missing(name: string, option: string): Failure {

@@ -54,6 +54,17 @@ test("a setting that holds the token stops every command, wherever it comes from
   );
 });
 
+test("the limits of a sync come from the file, or else have defaults", () => {
+  expect(resolveSettings({}, {}, CONFIG)).toMatchObject({
+    similarityThreshold: 0.4,
+    maxNewThingsProjects: 5,
+  });
+  const chosen = { similarityThreshold: 0.8, maxNewThingsProjects: 0 };
+  expect(resolveSettings({}, {}, { ...CONFIG, ...chosen })).toMatchObject(
+    chosen,
+  );
+});
+
 test("the home folder is taken from the flag, then the variable, then left open", () => {
   const environment = { PRJSYNC_HOME: "/variable" };
   expect(givenValue("home", { home: "/flag" }, environment)).toBe("/flag");

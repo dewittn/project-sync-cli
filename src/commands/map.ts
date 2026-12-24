@@ -79,7 +79,7 @@ async function showListing(session: Session, config: Config): Promise<void> {
     (mapping) => !isValidMapping(mapping),
   ))
     await session.report.logWarning(
-      `The mapping of "${field}" to "${property}" is ignored, because Things has no such property.`,
+      `The mapping of "${field}" to "${property}" stops every sync, because Things has no such property.`,
     );
   session.report.result(renderListing(mappings, table?.fields));
 }
