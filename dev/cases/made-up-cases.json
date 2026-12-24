@@ -1,0 +1,1418 @@
+[
+  {
+    "name": "one word added",
+    "madeUp": true,
+    "about": "project",
+    "projects": [
+      {
+        "title": "Restore the old canoe",
+        "area": "Personal",
+        "notes": "Sand the hull, then two coats of varnish."
+      }
+    ],
+    "records": [
+      {
+        "id": 101,
+        "title": "Restore the canoe",
+        "status": "On Deck",
+        "area": "Personal",
+        "goal": "Watertight and varnished before summer."
+      }
+    ],
+    "answer": {
+      "choice": "link",
+      "record": 101
+    }
+  },
+  {
+    "name": "same guide in three languages",
+    "madeUp": true,
+    "hard": "Only 104 names the same language, although another record scores higher.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Harbour guide in Dutch",
+        "area": "Authoring"
+      }
+    ],
+    "records": [
+      {
+        "id": 103,
+        "title": "Harbour guide in Danish",
+        "status": "2) Stones",
+        "area": "Authoring",
+        "goal": "Danish edition for the ferry company."
+      },
+      {
+        "id": 104,
+        "title": "Translate the harbour guide (Dutch)",
+        "status": "Backlog",
+        "area": "Authoring",
+        "goal": "Dutch text ready for the printer."
+      },
+      {
+        "id": 105,
+        "title": "Print the harbour guide",
+        "status": "Backlog",
+        "area": "Authoring"
+      }
+    ],
+    "answer": {
+      "choice": "link",
+      "record": 104
+    }
+  },
+  {
+    "name": "different season",
+    "madeUp": true,
+    "hard": "Two of three words match, but the word that differs names another tour.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Autumn choir tour",
+        "area": "Personal",
+        "notes": "Three towns in October."
+      }
+    ],
+    "records": [
+      {
+        "id": 107,
+        "title": "Spring choir tour",
+        "status": "2) Stones",
+        "area": "Personal",
+        "goal": "Five concerts in April."
+      }
+    ],
+    "answer": {
+      "choice": "create"
+    }
+  },
+  {
+    "name": "misspelled record",
+    "madeUp": true,
+    "about": "project",
+    "projects": [
+      {
+        "title": "Repair the sewing machine",
+        "area": "Workshop"
+      }
+    ],
+    "records": [
+      {
+        "id": 109,
+        "title": "Repair the sowing machine",
+        "status": "Backlog",
+        "area": "Workshop",
+        "goal": "Replace the belt and oil the pedal."
+      },
+      {
+        "id": 110,
+        "title": "Sell the washing machine",
+        "status": "Backlog",
+        "area": "Personal"
+      }
+    ],
+    "answer": {
+      "choice": "link",
+      "record": 109
+    }
+  },
+  {
+    "name": "part or whole",
+    "madeUp": true,
+    "hard": "The bathroom can be a part of the attic or what the plan became, and nothing shown says which.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Renovate the attic bathroom",
+        "area": "Personal",
+        "notes": "Ask two plumbers for a price."
+      }
+    ],
+    "records": [
+      {
+        "id": 112,
+        "title": "Renovate the attic",
+        "status": "3) Pebbles",
+        "area": "Personal",
+        "goal": "Make the top floor usable."
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "other object",
+    "madeUp": true,
+    "about": "project",
+    "projects": [
+      {
+        "title": "Buy a second-hand cello",
+        "area": "Personal"
+      }
+    ],
+    "records": [
+      {
+        "id": 114,
+        "title": "Buy a second-hand kayak",
+        "status": "On Deck",
+        "area": "Personal",
+        "goal": "For trips on the lake."
+      }
+    ],
+    "answer": {
+      "choice": "create"
+    }
+  },
+  {
+    "name": "other thing in the same shed",
+    "madeUp": true,
+    "about": "project",
+    "projects": [
+      {
+        "title": "Paint the garden wheelbarrow",
+        "area": "Workshop"
+      }
+    ],
+    "records": [
+      {
+        "id": 151,
+        "title": "Paint the garden weather vane",
+        "status": "2) Stones",
+        "area": "Workshop",
+        "goal": "Make it turn and shine again."
+      }
+    ],
+    "answer": {
+      "choice": "create"
+    }
+  },
+  {
+    "name": "title too short to tell",
+    "madeUp": true,
+    "hard": "The title fits both records equally well.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Website",
+        "area": "Authoring"
+      }
+    ],
+    "records": [
+      {
+        "id": 116,
+        "title": "Website for the rowing club",
+        "status": "3) Pebbles",
+        "area": "Authoring",
+        "goal": "Members can book a boat online."
+      },
+      {
+        "id": 117,
+        "title": "Website for the string quartet",
+        "status": "Backlog",
+        "area": "Authoring",
+        "goal": "One page with the concert dates."
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "same work, other verb",
+    "madeUp": true,
+    "hard": "Fix and repair mean the same here. The score is low because it compares letters.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Fix the leaking skylight",
+        "area": "Personal",
+        "notes": "Drips when the wind is from the west."
+      }
+    ],
+    "records": [
+      {
+        "id": 119,
+        "title": "Repair the leaky skylight",
+        "status": "On Deck",
+        "area": "Personal",
+        "goal": "No more water on the landing."
+      },
+      {
+        "id": 120,
+        "title": "Clean the skylight",
+        "status": "Backlog",
+        "area": "Personal"
+      }
+    ],
+    "answer": {
+      "choice": "link",
+      "record": 119
+    }
+  },
+  {
+    "name": "same service, other client",
+    "madeUp": true,
+    "hard": "The clients differ, so the shared words only name the service.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Website for the pottery guild",
+        "area": "Authoring",
+        "notes": "Show the kiln calendar."
+      }
+    ],
+    "records": [
+      {
+        "id": 122,
+        "title": "Website for the rowing club",
+        "status": "1) Boulders",
+        "area": "Authoring",
+        "goal": "Members can book a boat online."
+      },
+      {
+        "id": 123,
+        "title": "Website for the chess league",
+        "status": "Backlog",
+        "area": "Authoring"
+      }
+    ],
+    "answer": {
+      "choice": "create"
+    }
+  },
+  {
+    "name": "other trip",
+    "madeUp": true,
+    "about": "project",
+    "projects": [
+      {
+        "title": "Walk the northern canal path",
+        "area": "Personal"
+      }
+    ],
+    "records": [
+      {
+        "id": 153,
+        "title": "Walk the southern coast path",
+        "status": "Backlog",
+        "area": "Personal",
+        "goal": "Four days along the cliffs."
+      }
+    ],
+    "answer": {
+      "choice": "create"
+    }
+  },
+  {
+    "name": "last round is finished",
+    "madeUp": true,
+    "hard": "The record holds a round that is completed. A link would overwrite its history.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Varnish the stairs again",
+        "area": "Personal"
+      }
+    ],
+    "records": [
+      {
+        "id": 125,
+        "title": "Varnish the stairs",
+        "status": "Completed: 2025",
+        "area": "Personal",
+        "goal": "Two coats on the stairs and the landing."
+      }
+    ],
+    "answer": {
+      "choice": "create"
+    }
+  },
+  {
+    "name": "words in another order",
+    "madeUp": true,
+    "about": "project",
+    "projects": [
+      {
+        "title": "Kitchen shelves: build",
+        "area": "Workshop"
+      }
+    ],
+    "records": [
+      {
+        "id": 127,
+        "title": "Build kitchen shelves",
+        "status": "Backlog",
+        "area": "Workshop"
+      }
+    ],
+    "answer": {
+      "choice": "link",
+      "record": 127
+    }
+  },
+  {
+    "name": "opposite action",
+    "madeUp": true,
+    "hard": "Buying and selling are two jobs, although most of the title matches.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Sell the rowing machine",
+        "area": "Personal",
+        "notes": "Take photos first."
+      }
+    ],
+    "records": [
+      {
+        "id": 129,
+        "title": "Buy a rowing machine",
+        "status": "On Deck",
+        "area": "Personal",
+        "goal": "Train indoors in winter."
+      }
+    ],
+    "answer": {
+      "choice": "create"
+    }
+  },
+  {
+    "name": "language or cooking",
+    "madeUp": true,
+    "hard": "The whole title of the record is in the project's title, but a language is not a cuisine.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Learn Portuguese cooking",
+        "area": "Personal",
+        "notes": "Start with the fish stew."
+      }
+    ],
+    "records": [
+      {
+        "id": 131,
+        "title": "Learn Portuguese",
+        "status": "2) Stones",
+        "area": "Personal",
+        "goal": "Hold a simple conversation by autumn."
+      }
+    ],
+    "answer": {
+      "choice": "create"
+    }
+  },
+  {
+    "name": "two halves of one title",
+    "madeUp": true,
+    "hard": "One record shares the action and the other the object. Either could be the earlier name.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Sort the photo archive",
+        "area": "Personal",
+        "notes": "The boxes are in the cellar."
+      }
+    ],
+    "records": [
+      {
+        "id": 133,
+        "title": "Sort the photo negatives",
+        "status": "Backlog",
+        "area": "Personal",
+        "goal": "One folder per year."
+      },
+      {
+        "id": 134,
+        "title": "Digitise the photo archive",
+        "status": "Backlog",
+        "area": "Personal",
+        "goal": "Every print scanned and named."
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "marked as not to be synced",
+    "madeUp": true,
+    "hard": "The owner wrote the answer into the title.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Do not sync: attic inventory",
+        "area": "Personal"
+      }
+    ],
+    "records": [
+      {
+        "id": 136,
+        "title": "Attic inventory",
+        "status": "Backlog",
+        "area": "Personal"
+      }
+    ],
+    "answer": {
+      "choice": "ignore"
+    }
+  },
+  {
+    "name": "held by a twin project",
+    "madeUp": true,
+    "hard": "The only record belongs to another open project with the same letters. One of the two projects is probably a duplicate, and creating a record would hide that.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Sea-glass mosaic",
+        "area": "Workshop"
+      },
+      {
+        "title": "Seaglass mosaic"
+      }
+    ],
+    "records": [
+      {
+        "id": 138,
+        "title": "Seaglass mosaic",
+        "status": "2) Stones",
+        "uuid": "Case2",
+        "area": "Workshop",
+        "goal": "A wave pattern for the hallway."
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "second volume",
+    "madeUp": true,
+    "hard": "Nearly every word matches, but these are two books.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Second volume of the tide atlas",
+        "area": "Authoring"
+      }
+    ],
+    "records": [
+      {
+        "id": 140,
+        "title": "First volume of the tide atlas",
+        "status": "1) Boulders",
+        "area": "Authoring",
+        "goal": "All charts of the west coast in one book."
+      }
+    ],
+    "answer": {
+      "choice": "create"
+    }
+  },
+  {
+    "name": "title made shorter",
+    "madeUp": true,
+    "about": "project",
+    "projects": [
+      {
+        "title": "Beehive inspection log",
+        "area": "Personal",
+        "notes": "Columns for the weather and the weight."
+      }
+    ],
+    "records": [
+      {
+        "id": 142,
+        "title": "Build a log for the beehive inspection",
+        "status": "Backlog",
+        "area": "Personal",
+        "goal": "One page per visit, with weather and weight."
+      },
+      {
+        "id": 143,
+        "title": "Paint the beehive",
+        "status": "Backlog",
+        "area": "Personal"
+      }
+    ],
+    "answer": {
+      "choice": "link",
+      "record": 142
+    }
+  },
+  {
+    "name": "plan or do",
+    "madeUp": true,
+    "hard": "The project can stand for the planning, for the evaluation or for both.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Puppet festival",
+        "area": "Authoring"
+      }
+    ],
+    "records": [
+      {
+        "id": 145,
+        "title": "Plan the puppet festival",
+        "status": "3) Pebbles",
+        "area": "Authoring",
+        "goal": "Dates, stage and budget agreed."
+      },
+      {
+        "id": 146,
+        "title": "Evaluate the puppet festival",
+        "status": "Backlog",
+        "area": "Authoring",
+        "goal": "Ask the visitors what they liked."
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "two people, one kind of task",
+    "madeUp": true,
+    "hard": "Neither record is for the same person and the same thing.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Birthday present for the baker",
+        "area": "Personal",
+        "notes": "Something for the new kitchen."
+      }
+    ],
+    "records": [
+      {
+        "id": 148,
+        "title": "Birthday present for the plumber",
+        "status": "Backlog",
+        "area": "Personal",
+        "goal": "A tool that is still missing."
+      },
+      {
+        "id": 149,
+        "title": "Birthday cake for the baker",
+        "status": "Backlog",
+        "area": "Personal",
+        "goal": "Lemon cake for Saturday."
+      }
+    ],
+    "answer": {
+      "choice": "create"
+    }
+  },
+  {
+    "name": "finished twin beside an active one",
+    "madeUp": true,
+    "hard": "The project is open, so it is the active record and not the completed one, which is listed first.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Clear out the boat shed",
+        "area": "Personal"
+      }
+    ],
+    "records": [
+      {
+        "id": 201,
+        "title": "Clear out the boat shed",
+        "status": "Completed: 2025",
+        "area": "Personal",
+        "goal": "Empty before the winter storage."
+      },
+      {
+        "id": 202,
+        "title": "Clear out the boat shed",
+        "status": "2) Stones",
+        "area": "Personal",
+        "goal": "Room for a second canoe."
+      }
+    ],
+    "answer": {
+      "choice": "link",
+      "record": 202
+    }
+  },
+  {
+    "name": "two active twins",
+    "madeUp": true,
+    "hard": "The two records look the same, and the one passed over goes on the ignore list.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Catalogue the seed bank"
+      }
+    ],
+    "records": [
+      {
+        "id": 204,
+        "title": "Catalogue the seed bank",
+        "status": "Backlog"
+      },
+      {
+        "id": 205,
+        "title": "Catalogue the seed bank",
+        "status": "Backlog"
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "one UUID on two records",
+    "madeUp": true,
+    "about": "project",
+    "projects": [
+      {
+        "title": "Restring the harp",
+        "area": "Workshop"
+      }
+    ],
+    "records": [
+      {
+        "id": 207,
+        "title": "Tune the church organ",
+        "status": "Backlog",
+        "uuid": "Case1"
+      },
+      {
+        "id": 208,
+        "title": "Restring the harp",
+        "status": "On Deck",
+        "uuid": "Case1",
+        "area": "Workshop",
+        "goal": "Playable for the summer concert."
+      }
+    ],
+    "answer": {
+      "choice": "link",
+      "record": 208
+    }
+  },
+  {
+    "name": "one UUID on two likely records",
+    "madeUp": true,
+    "hard": "Both records are near the title and both are in progress, and the other one loses its UUID.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Herb garden",
+        "area": "Personal"
+      }
+    ],
+    "records": [
+      {
+        "id": 210,
+        "title": "Herb garden plan",
+        "status": "2) Stones",
+        "uuid": "Case1",
+        "area": "Personal",
+        "goal": "Decide what grows where."
+      },
+      {
+        "id": 211,
+        "title": "Herb garden beds",
+        "status": "3) Pebbles",
+        "uuid": "Case1",
+        "area": "Personal",
+        "goal": "Three raised beds along the wall."
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "two projects want one record",
+    "madeUp": true,
+    "hard": "Two open projects have this title. Nothing says which of them the record is for.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Lantern parade",
+        "area": "Personal"
+      },
+      {
+        "title": "Lantern parade"
+      }
+    ],
+    "records": [
+      {
+        "id": 213,
+        "title": "Lantern parade",
+        "status": "On Deck",
+        "area": "Personal",
+        "goal": "Forty lanterns for the river walk."
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "two projects and no record",
+    "madeUp": true,
+    "hard": "One of the two projects is probably a duplicate, and creating a record for each would copy it.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Mend the fishing nets"
+      },
+      {
+        "title": "Mend the fishing nets"
+      }
+    ],
+    "records": [
+      {
+        "id": 215,
+        "title": "Oil the ship's bell",
+        "status": "Backlog"
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "yearly project, last year done",
+    "madeUp": true,
+    "hard": "The titles are the same, but the record is last year's and is completed.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Marmalade season",
+        "area": "Personal",
+        "notes": "Buy the sugar in January."
+      },
+      {
+        "title": "Marmalade season",
+        "id": "Old1",
+        "state": "completed",
+        "completedOn": "2025-02-10"
+      }
+    ],
+    "records": [
+      {
+        "id": 301,
+        "title": "Marmalade season",
+        "status": "Completed: 2025",
+        "uuid": "Old1",
+        "area": "Personal",
+        "goal": "Thirty jars of Seville orange."
+      }
+    ],
+    "answer": {
+      "choice": "create"
+    }
+  },
+  {
+    "name": "project made again in Things",
+    "madeUp": true,
+    "hard": "The old project no longer exists and the record is in progress, so the new project carries on with it.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Rebuild the garden kiln",
+        "area": "Workshop",
+        "notes": "The arch is next."
+      }
+    ],
+    "records": [
+      {
+        "id": 303,
+        "title": "Rebuild the garden kiln",
+        "status": "1) Boulders",
+        "uuid": "Gone1",
+        "area": "Workshop",
+        "goal": "A new arch and a chimney that draws."
+      }
+    ],
+    "answer": {
+      "choice": "link",
+      "record": 303
+    }
+  },
+  {
+    "name": "title held by an open project",
+    "madeUp": true,
+    "hard": "The record belongs to the other open project. Either the owner made one by mistake or both are meant.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Glaze tests",
+        "area": "Workshop"
+      },
+      {
+        "title": "Glaze tests"
+      }
+    ],
+    "records": [
+      {
+        "id": 305,
+        "title": "Glaze tests",
+        "status": "2) Stones",
+        "uuid": "Case2",
+        "area": "Workshop",
+        "goal": "Twelve tiles with ash glaze."
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "canceled and started again",
+    "madeUp": true,
+    "hard": "The record could be picked up again or left as the canceled attempt.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Night photography course",
+        "area": "Personal"
+      },
+      {
+        "title": "Night photography course",
+        "id": "Old1",
+        "state": "canceled"
+      }
+    ],
+    "records": [
+      {
+        "id": 307,
+        "title": "Night photography course",
+        "status": "On Hold",
+        "uuid": "Old1",
+        "area": "Personal",
+        "goal": "Learn long exposures."
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "completed, plain",
+    "madeUp": true,
+    "about": "record",
+    "projects": [
+      {
+        "title": "Rewire the workshop lamp",
+        "id": "Done1",
+        "state": "completed",
+        "completedOn": "2026-04-18",
+        "area": "Workshop",
+        "notes": "The cable is in the drawer."
+      }
+    ],
+    "records": [
+      {
+        "id": 401,
+        "title": "Rewire the workshop lamp",
+        "status": "3) Pebbles",
+        "uuid": "Done1",
+        "area": "Workshop",
+        "goal": "New cable and switch."
+      }
+    ],
+    "answer": {
+      "choice": "set-status"
+    }
+  },
+  {
+    "name": "chapter done, book not",
+    "madeUp": true,
+    "hard": "The project was one chapter and the record is the whole book.",
+    "about": "record",
+    "projects": [
+      {
+        "title": "Write chapter one of the ferry novel",
+        "id": "Done1",
+        "state": "completed",
+        "completedOn": "2026-03-02",
+        "area": "Authoring"
+      }
+    ],
+    "records": [
+      {
+        "id": 403,
+        "title": "Write the ferry novel",
+        "status": "1) Boulders",
+        "uuid": "Done1",
+        "area": "Authoring",
+        "goal": "A finished novel of twelve chapters."
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "completed, never started in the table",
+    "madeUp": true,
+    "about": "record",
+    "projects": [
+      {
+        "title": "Descale the coffee boiler",
+        "id": "Done1",
+        "state": "completed",
+        "completedOn": "2025-11-30",
+        "area": "Personal"
+      }
+    ],
+    "records": [
+      {
+        "id": 405,
+        "title": "Descale the coffee boiler",
+        "status": "Potential Projects",
+        "uuid": "Done1",
+        "area": "Personal"
+      }
+    ],
+    "answer": {
+      "choice": "set-status"
+    }
+  },
+  {
+    "name": "completed in a year without an option",
+    "madeUp": true,
+    "hard": "The status can't be set, and ignoring would leave a finished project active for good.",
+    "about": "record",
+    "projects": [
+      {
+        "title": "Index the slide collection",
+        "id": "Done1",
+        "state": "completed",
+        "completedOn": "2019-08-21",
+        "area": "Personal"
+      }
+    ],
+    "records": [
+      {
+        "id": 407,
+        "title": "Index the slide collection",
+        "status": "Backlog",
+        "uuid": "Done1",
+        "area": "Personal",
+        "goal": "Find any slide within a minute."
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "area missing in the table",
+    "madeUp": true,
+    "about": "project",
+    "projects": [
+      {
+        "title": "Dig the asparagus bed",
+        "area": "Allotment",
+        "notes": "Dig before the frost."
+      }
+    ],
+    "records": [
+      {
+        "id": 501,
+        "title": "Dig the asparagus bed",
+        "status": "On Deck",
+        "uuid": "Case1"
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "project without a title",
+    "madeUp": true,
+    "about": "project",
+    "projects": [
+      {
+        "title": "",
+        "notes": "Ask for the brass hinges."
+      }
+    ],
+    "records": [
+      {
+        "id": 503,
+        "title": "Sharpen the chisels",
+        "status": "Backlog"
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "texts that add to each other",
+    "madeUp": true,
+    "about": "project",
+    "projects": [
+      {
+        "title": "Fold a thousand paper cranes",
+        "notes": "Blue and white paper is in the hall cupboard.",
+        "area": "Personal"
+      }
+    ],
+    "records": [
+      {
+        "id": 601,
+        "title": "Fold a thousand paper cranes",
+        "status": "2) Stones",
+        "uuid": "Case1",
+        "goal": "Hang them in the library window before the spring fair.",
+        "area": "Personal"
+      }
+    ],
+    "answer": {
+      "choice": "keep"
+    }
+  },
+  {
+    "name": "the same thing said twice",
+    "madeUp": true,
+    "hard": "Both parts hold the same three facts in other words, so keeping both only repeats them.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Carve a chess set",
+        "notes": "Carve all 32 pieces from walnut and maple. Finish by June.",
+        "area": "Workshop"
+      }
+    ],
+    "records": [
+      {
+        "id": 603,
+        "title": "Carve a chess set",
+        "status": "1) Boulders",
+        "uuid": "Case1",
+        "goal": "By June, carve the 32 pieces, in maple and walnut.",
+        "area": "Workshop"
+      }
+    ],
+    "answer": {
+      "choice": "text"
+    }
+  },
+  {
+    "name": "two dates for one thing",
+    "madeUp": true,
+    "hard": "The two dates contradict each other, and only the owner knows which one is right.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Kite workshop",
+        "notes": "The hall is booked for 14 May. Bring twelve reels of line.",
+        "area": "Personal"
+      }
+    ],
+    "records": [
+      {
+        "id": 605,
+        "title": "Kite workshop",
+        "status": "3) Pebbles",
+        "uuid": "Case1",
+        "goal": "The hall is booked for 21 May.",
+        "area": "Personal"
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "near title, other area and goal",
+    "madeUp": true,
+    "hard": "The titles nearly match, but the record is about files and the project is about a room.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Attic tidying",
+        "area": "Personal",
+        "notes": "Boxes, old lamps and the stairs."
+      }
+    ],
+    "records": [
+      {
+        "id": 701,
+        "title": "Attic tidy-up",
+        "status": "On Deck",
+        "area": "Authoring",
+        "goal": "Delete the old drafts and archive the finished articles."
+      }
+    ],
+    "answer": {
+      "choice": "create"
+    }
+  },
+  {
+    "name": "weak title, same goal",
+    "madeUp": true,
+    "about": "project",
+    "projects": [
+      {
+        "title": "Boat paperwork",
+        "area": "Personal",
+        "notes": "Renew the mooring permit before 1 June."
+      }
+    ],
+    "records": [
+      {
+        "id": 702,
+        "title": "Boat paint",
+        "status": "Backlog",
+        "area": "Personal",
+        "goal": "Two coats of blue on the hull."
+      },
+      {
+        "id": 703,
+        "title": "Harbour paperwork",
+        "status": "Backlog",
+        "area": "Personal",
+        "goal": "Renew the mooring permit before 1 June."
+      }
+    ],
+    "answer": {
+      "choice": "link",
+      "record": 703
+    }
+  },
+  {
+    "name": "equal titles in two areas",
+    "madeUp": true,
+    "about": "project",
+    "projects": [
+      {
+        "title": "Reading list",
+        "area": "Authoring",
+        "notes": "Sources for the lighthouse essay."
+      }
+    ],
+    "records": [
+      {
+        "id": 705,
+        "title": "Reading list",
+        "status": "On Deck",
+        "area": "Personal",
+        "goal": "Novels for the summer."
+      },
+      {
+        "id": 706,
+        "title": "Reading list",
+        "status": "Backlog",
+        "area": "Authoring",
+        "goal": "Find sources for the essay on lighthouses."
+      }
+    ],
+    "answer": {
+      "choice": "link",
+      "record": 706
+    }
+  },
+  {
+    "name": "equal titles in one area",
+    "madeUp": true,
+    "hard": "Area and title are the same, so only the Goal says which shelves are meant.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "New shelves",
+        "area": "Workshop",
+        "notes": "Pine, for the paint tins."
+      }
+    ],
+    "records": [
+      {
+        "id": 708,
+        "title": "New shelves",
+        "status": "2) Stones",
+        "area": "Workshop",
+        "goal": "Oak shelves for the reading corner."
+      },
+      {
+        "id": 709,
+        "title": "New shelves",
+        "status": "Backlog",
+        "area": "Workshop",
+        "goal": "A place for every tin of paint."
+      }
+    ],
+    "answer": {
+      "choice": "link",
+      "record": 709
+    }
+  },
+  {
+    "name": "goal wider than the title",
+    "madeUp": true,
+    "hard": "The record's title is only the catalogue, and its Goal can be read as the whole exhibition.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Summer exhibition",
+        "area": "Authoring",
+        "notes": "Ask about the hall."
+      }
+    ],
+    "records": [
+      {
+        "id": 711,
+        "title": "Summer exhibition catalogue",
+        "status": "2) Stones",
+        "area": "Authoring",
+        "goal": "Everything ready before the opening in July."
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "equal titles, goals that both fit",
+    "madeUp": true,
+    "hard": "Each Goal holds a part of the note, so either record can be the one.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Tool inventory",
+        "area": "Workshop",
+        "notes": "Count everything before the move."
+      }
+    ],
+    "records": [
+      {
+        "id": 713,
+        "title": "Tool inventory",
+        "status": "Backlog",
+        "area": "Workshop",
+        "goal": "Know what is there before the move."
+      },
+      {
+        "id": 714,
+        "title": "Tool inventory",
+        "status": "On Deck",
+        "area": "Workshop",
+        "goal": "A full count of the tools."
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "same trade, other clock",
+    "madeUp": true,
+    "hard": "The titles differ by one letter, but the texts name two clocks.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Clock repair",
+        "area": "Workshop",
+        "notes": "The cuckoo no longer comes out."
+      }
+    ],
+    "records": [
+      {
+        "id": 716,
+        "title": "Clock repairs",
+        "status": "3) Pebbles",
+        "area": "Workshop",
+        "goal": "Get the station clock to strike again."
+      }
+    ],
+    "answer": {
+      "choice": "create"
+    }
+  },
+  {
+    "name": "lower score, right goal",
+    "madeUp": true,
+    "hard": "The other record scores higher, and the right one is in another area. Its Goal says what the note says.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Make the hall quieter",
+        "area": "Personal",
+        "notes": "Cork on the north wall, so that rehearsals don't echo."
+      }
+    ],
+    "records": [
+      {
+        "id": 718,
+        "title": "Make the hall brighter",
+        "status": "Backlog",
+        "area": "Personal",
+        "goal": "New lamps above the stage."
+      },
+      {
+        "id": 719,
+        "title": "Make cork panels for the hall",
+        "status": "Backlog",
+        "area": "Workshop",
+        "goal": "Rehearsals without an echo."
+      }
+    ],
+    "answer": {
+      "choice": "link",
+      "record": 719
+    }
+  },
+  {
+    "name": "same subject, other area",
+    "madeUp": true,
+    "hard": "The subject fits, the area doesn't, and neither text says whether this is that evening's talk.",
+    "about": "project",
+    "projects": [
+      {
+        "title": "Lighthouse talk",
+        "area": "Personal",
+        "notes": "Slides and a short story."
+      }
+    ],
+    "records": [
+      {
+        "id": 721,
+        "title": "Talk about lighthouses",
+        "status": "On Deck",
+        "area": "Authoring",
+        "goal": "Forty minutes for the history evening."
+      }
+    ],
+    "answer": {
+      "choice": "ask"
+    }
+  },
+  {
+    "name": "completed under a longer title",
+    "madeUp": true,
+    "hard": "The project's title is narrower than the record's, but the Goal asks for no more than the project did.",
+    "about": "record",
+    "projects": [
+      {
+        "title": "Print and bind the recipe book",
+        "area": "Personal",
+        "notes": "One copy for each cousin.",
+        "id": "Done1",
+        "state": "completed",
+        "completedOn": "2026-06-20"
+      }
+    ],
+    "records": [
+      {
+        "id": 723,
+        "title": "Recipe book",
+        "status": "1) Boulders",
+        "area": "Personal",
+        "goal": "A printed and bound copy for each cousin.",
+        "uuid": "Done1"
+      }
+    ],
+    "answer": {
+      "choice": "set-status"
+    }
+  }
+]

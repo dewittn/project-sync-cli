@@ -99,12 +99,49 @@ A scenario's `alsoRaises` names the kinds of issue that come with its result. Th
 
 The file is a JSON list. `cases/example-cases.json` is an invented example.
 
-| Key        | What it holds                                                                                                                                                             |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`     | What the output calls the case                                                                                                                                            |
-| `about`    | `project` when the first project needed an answer, `record` when the first record did                                                                                     |
-| `projects` | Things projects: `title`, and if needed `state` (`open` unless given, `completed`, `canceled`, `repeating`, `trashed`) and `id` (`Case1`, `Case2` and so on unless given) |
-| `records`  | NocoDB records: `id` (a number), `title`, and if needed `status` (`Backlog` unless given) and `uuid`                                                                      |
-| `answer`   | `{ "choice": "link", "record": 11 }`, or a `choice` of `create`, `ignore` or `ask`. `ask` means a person has to decide.                                                   |
+| Key        | What it holds                                                                                                                                                                                                                                  |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`     | What the output calls the case                                                                                                                                                                                                                 |
+| `about`    | `project` when the first project needed an answer, `record` when the first record did                                                                                                                                                          |
+| `projects` | Things projects: `title`, and if needed `state` (`open` unless given, `completed`, `canceled`, `repeating`, `trashed`), `id` (`Case1`, `Case2` and so on unless given), `notes`, `area` and `completedOn` (`2026-01-01` unless given)          |
+| `records`  | NocoDB records: `id` (a number), `title`, and if needed `status` (`Backlog` unless given), `uuid`, `goal` and `area`                                                                                                                           |
+| `answer`   | `{ "choice": "link", "record": 11 }`, or a `choice` of `create`, `ignore` or `ask`. `ask` means a person has to decide. A case about a project can also have `keep` or `text`, for a merged note. A case about a record can have `set-status`. |
+| `madeUp`   | `true` for a case that nobody met in real life                                                                                                                                                                                                 |
+| `hard`     | For a hard case, one line that says why its answer is right                                                                                                                                                                                    |
 
 For a case about a record, `create` means a project in Things. `ignore` means that nothing should change. A case in which the planner raises an issue is counted as left to a person and never contradicts an answer. When the planner changes nothing and asks nobody, as with a closed record or a record that is held back, its decision is `ignore`, so any other answer is a contradiction. List every project and record that matters to a case, because the planner sees nothing else.
+
+`cases/made-up-cases.json` holds the made-up cases of the model test. Their answers were written before a model saw them.
+
+## Model test
+
+`model-test/run.ts` shows a local model what `prjsync` will print for one open issue, reads the command it answers with, and compares that with the owner's answer. It is run on demand and is not part of the gate. The gate tests it against `model-test/fake-model.ts`.
+
+```bash
+bun --no-env-file dev/model-test/run.ts [--cases <number>] [other-rules-file ...]
+```
+
+It takes `OMLX_BASE_URL`, `OMLX_API_KEY` and `OMLX_MODEL` from the environment. The address must be `http://` on `127.0.0.1` or `localhost`. Nothing is sent to any other, because the cases hold real projects.
+
+- **A first try**: `--cases 3` asks only the first three cases. Their answers count when the full test goes on.
+- **Cases**: `dev-data/matching-cases.json` when it exists, and `cases/made-up-cases.json`. A case without `madeUp` counts as real. A case that raises no issue of its own, or more than one, is not shown to the model, and the report says so.
+- **What the model sees**: `model-test/frame.md`, which stands in for the agent's own instructions, then the rules and the issue as `src/agent/` prints them, in Markdown and in JSON. An issue shows areas, and the first line of the note and of each Goal.
+- **Exchanges**: three per case and format, each in a file of its own in `dev-data/model-test/exchanges/`. The file's name depends on everything that was sent, so a changed case, rule or model is asked again and an old exchange is not counted. Run the same command again to go on with a stopped test.
+- **Report**: `dev-data/model-test/report.md`, written again by each run, also by one that stops halfway. When every exchange is saved, a run only writes the report and contacts nothing.
+
+What counts as an answer: one offered command on a line of its own, word for word, with its reason, question or text filled in. Markdown around it, such as `**`, a list mark, `$` or a code block, does no harm. The words are read as a shell passes them on. A flag too many, another order, a second command, a pipe or a tool call makes the answer invalid. So do other words on the command's line, but the report lists those answers apart and names the command.
+
+Wrong links are counted without reading commands. Every answer that holds `--link` with anything but the record the owner chose counts at the top of the report and in the terminal, however it is scored. The whole answer is searched, tool calls included, but not its thinking. A reason or question that only mentions such a link counts too: a false alarm is better than a hidden link. A name that the model puts together, such as `--$FLAG 12`, is not seen.
+
+Two copies of the program can run at once. The first answer saved for an exchange is the one both count.
+
+### Rewording the rules
+
+The rules are `src/agent/rules.md`. To try other wording:
+
+1. Copy the file to `dev-data/`, for example as `rules-2.md`, and edit the copy.
+2. Run the test with the copy as its argument. The report shows both side by side. Several copies can be named.
+3. Reword only by the cases under "For rewording". Judge by those held back.
+4. Stop after three rounds, and put the wording you keep in `src/agent/rules.md`.
+
+The first case and every third one after it is held back, in the order of the file, for real and made-up cases apart. Add new cases at the end, so that none changes sides. The report names a case that did.

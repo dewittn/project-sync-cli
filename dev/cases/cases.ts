@@ -1,5 +1,6 @@
 import { makePlan } from "../../src/planning/make-plan.ts";
-import type { Plan, RecordId } from "../../src/planning/plan.ts";
+import type { PlanningInput } from "../../src/planning/input.ts";
+import type { Issue, Plan, RecordId } from "../../src/planning/plan.ts";
 import type { ThingsProjects } from "../../src/things/projects.ts";
 import {
   closedProject,
@@ -15,17 +16,26 @@ type ProjectState =
   | ThingsProjects["setAside"][number]["reason"]
   | "completed"
   | "canceled";
-type CaseProject = { id?: string; title: string; state?: ProjectState };
+type CaseProject = {
+  id?: string;
+  title: string;
+  state?: ProjectState;
+  notes?: string;
+  area?: string;
+  completedOn?: string;
+};
 type CaseRecord = {
   id: number;
   title: string;
   status?: string | null;
   uuid?: string | null;
+  goal?: string;
+  area?: string;
 };
 
 export type Answer =
   | { choice: "link"; record: RecordId }
-  | { choice: "create" | "ignore" | "ask" };
+  | { choice: "create" | "ignore" | "ask" | "set-status" | "keep" | "text" };
 
 export type MatchingCase = {
   name: string;
@@ -33,6 +43,8 @@ export type MatchingCase = {
   projects: CaseProject[];
   records: CaseRecord[];
   answer: Answer;
+  madeUp?: boolean;
+  hard?: string;
 };
 
 export type CaseResult = {
@@ -42,7 +54,21 @@ export type CaseResult = {
   decision: string;
 };
 
-const CHOICES = ["link", "create", "ignore", "ask"];
+const CHOICES: Answer["choice"][] = [
+  "link",
+  "create",
+  "ignore",
+  "ask",
+  "set-status",
+  "keep",
+  "text",
+];
+const ONLY_ABOUT: Partial<Record<Answer["choice"], MatchingCase["about"]>> = {
+  link: "project",
+  keep: "project",
+  text: "project",
+  "set-status": "record",
+};
 const STATES = ["open", "completed", "canceled", "repeating", "trashed"];
 const LEFT = "left to a person";
 const UNTOUCHED = "ignore";
@@ -61,7 +87,7 @@ export function checkCases(
   similarityThreshold: number,
 ): CaseResult[] {
   return cases.map((one) => {
-    const decision = decide(one, similarityThreshold);
+    const decision = describePlan(one, planCase(one, similarityThreshold));
     const answer = describeAnswer(one.answer);
     const outcome =
       decision === LEFT ? LEFT : decision === answer ? "agrees" : "contradicts";
@@ -90,45 +116,87 @@ export function renderResults(
   ].join("\n");
 }
 
-function decide(
-  { about, projects, records }: MatchingCase,
+export function planCase(one: MatchingCase, similarityThreshold: number): Plan {
+  return makePlan(readCase(one, similarityThreshold));
+}
+
+export function readCase(
+  { projects, records }: MatchingCase,
   similarityThreshold: number,
-): string {
+): PlanningInput {
   const things = projects.map((project, index) => ({
     state: "open" as const,
     id: `Case${index + 1}`,
     ...project,
   }));
-  const plan = makePlan(
-    planningInput({
-      open: things
-        .filter(({ state }) => state === "open")
-        .map(({ id, title }) => openProject(id, title)),
-      closed: things.flatMap(({ id, title, state }) =>
-        state === "completed" || state === "canceled"
-          ? [closedProject(id, title, { state, closedOn: PLACEHOLDER_DATE })]
-          : [],
+  return planningInput({
+    open: things
+      .filter(({ state }) => state === "open")
+      .map(({ id, title, notes = "", area = null }) =>
+        openProject(id, title, { notes, area }),
       ),
-      setAside: things.flatMap(({ id, title, state }) =>
-        state === "repeating" || state === "trashed"
-          ? [{ id, title, reason: state }]
-          : [],
-      ),
-      table: tableFor(records),
-      records: records.map(({ id, title, status = "Backlog", uuid = null }) =>
-        tableRecord(id, title, { Status: status, "Things UUID": uuid }),
-      ),
-      limits: { similarityThreshold, maxNewThingsProjects: records.length },
-    }),
+    closed: things.flatMap(({ id, title, state, completedOn, ...rest }) =>
+      state === "completed" || state === "canceled"
+        ? [
+            closedProject(id, title, {
+              state,
+              closedOn: completedOn ?? PLACEHOLDER_DATE,
+              notes: rest.notes ?? "",
+              area: rest.area ?? null,
+            }),
+          ]
+        : [],
+    ),
+    setAside: things.flatMap(({ id, title, state }) =>
+      state === "repeating" || state === "trashed"
+        ? [{ id, title, reason: state }]
+        : [],
+    ),
+    table: tableFor(records),
+    records: records.map(
+      ({
+        id,
+        title,
+        status = "Backlog",
+        uuid = null,
+        goal = null,
+        area = null,
+      }) =>
+        tableRecord(id, title, {
+          Status: status,
+          "Things UUID": uuid,
+          Goal: goal,
+          Area: area,
+        }),
+    ),
+    limits: { similarityThreshold, maxNewThingsProjects: records.length },
+  });
+}
+
+export function issuesAbout(
+  { about, projects, records }: MatchingCase,
+  { issues }: Plan,
+): Issue[] {
+  return issues.filter(({ project, record }) =>
+    about === "project"
+      ? project.id === firstProjectId(projects)
+      : record?.id === records[0]!.id,
   );
-  if (about === "record") return describeRecord(plan, records[0]!.id);
+}
+
+export function describePlan(one: MatchingCase, plan: Plan): string {
+  if (one.about === "record") return describeRecord(plan, one.records[0]!.id);
+  if (issuesAbout(one, plan).length) return LEFT;
   const { decision, record } = plan.projects.find(
-    ({ project }) => project.id === things[0]!.id,
+    ({ project }) => project.id === firstProjectId(one.projects),
   )!;
   if (decision === "create") return "create";
-  if (decision === "issue") return LEFT;
   if (decision === "leave alone") return UNTOUCHED;
   return `link to ${record!.id}`;
+}
+
+function firstProjectId([first]: CaseProject[]): string {
+  return first?.id ?? "Case1";
 }
 
 function describeRecord(plan: Plan, id: RecordId): string {
@@ -157,7 +225,7 @@ function tableFor(records: CaseRecord[]): typeof TABLE {
   };
 }
 
-function describeAnswer(answer: Answer): string {
+export function describeAnswer(answer: Answer): string {
   return answer.choice === "link" ? `link to ${answer.record}` : answer.choice;
 }
 
@@ -173,10 +241,24 @@ function findProblem(one: Partial<MatchingCase>): string | undefined {
   if (typeof name !== "string") return 'lacks its "name"';
   if (about !== "project" && about !== "record")
     return 'has an "about" that is not "project" or "record"';
+  if (one.hard !== undefined && typeof one.hard !== "string")
+    return 'has a "hard" that is not a text';
+  if (one.madeUp !== undefined && typeof one.madeUp !== "boolean")
+    return 'has a "madeUp" that is not true or false';
   if (!Array.isArray(projects) || !Array.isArray(records))
     return 'lacks its list of "projects" or "records"';
   if (projects.some(({ title }) => typeof title !== "string"))
     return "has a project without a title";
+  const details = [
+    ...projects.flatMap(({ notes, area, completedOn }) => [
+      notes,
+      area,
+      completedOn,
+    ]),
+    ...records.flatMap(({ goal, area }) => [goal, area]),
+  ];
+  if (details.some((text) => text !== undefined && typeof text !== "string"))
+    return 'has "notes", an "area", a "goal" or a "completedOn" that is not a text';
   if (projects.some(({ state = "open" }) => !STATES.includes(state)))
     return `has a project whose "state" is not one of: ${STATES.join(", ")}`;
   if (
@@ -191,8 +273,9 @@ function findProblem(one: Partial<MatchingCase>): string | undefined {
     return `is about a ${about} and lists none`;
   if (!answer || !CHOICES.includes(answer.choice))
     return `has an answer whose "choice" is not one of: ${CHOICES.join(", ")}`;
+  if (about !== (ONLY_ABOUT[answer.choice] ?? about))
+    return `is about a ${about}, so its answer can't be "${answer.choice}"`;
   if (answer.choice !== "link") return undefined;
-  if (about === "record") return 'is about a record, so it can\'t be "link"';
   return records.some(({ id }) => id === answer.record)
     ? undefined
     : "links to a record that it does not list";

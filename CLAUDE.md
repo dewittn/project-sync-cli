@@ -54,6 +54,12 @@ does not open Things, so not `test`.
   import elsewhere in `src/`. That catches honest mistakes, not code written to
   get past it, so read every change with this in mind.
 
+The model test in `dev/model-test/` sends cases with real projects to a model.
+`model-client.ts` is its only network code. It refuses any address but
+`127.0.0.1` and `localhost`, ignores proxies and follows no redirect. Its key
+follows the rule for the token: never shown, never saved. Don't start the test
+against the real model unless the owner asks.
+
 ## The token
 
 The server can echo the token, so its messages never reach the screen or the
@@ -133,10 +139,12 @@ fields.
 - `src/nocodb/`: the client
 - `src/planning/`: decides what a sync should change
 - `src/things/`: the Things adapter. `things.ts` is what other code uses
+- `src/agent/`: an issue as the agent sees it, in Markdown and JSON, the commands
+  it may answer with, and the rules in `rules.md`, which the owner edits
 - `src/output/`: result, progress, warnings, errors and `prjsync.log`
 - `src/prompts/`: questions in the terminal
-- `dev/`: the local NocoDB, the fake NocoDB, the fake Things server and the
-  scenarios. See `dev/README.md`.
+- `dev/`: the local NocoDB, the fake NocoDB, the fake Things server, the
+  scenarios and the model test. See `dev/README.md`.
 
 ## Rules
 

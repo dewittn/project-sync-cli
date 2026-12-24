@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { withScratchDir } from "../scratch-dir.ts";
-import { checkCases, parseCases } from "./cases.ts";
+import { checkCases, parseCases, planCase } from "./cases.ts";
 
 const EXAMPLE = join(import.meta.dir, "example-cases.json");
 
@@ -119,6 +119,42 @@ test("a record that an issue offers as a candidate is left to a person", () => {
   expect(result).toMatchObject({ outcome: "left to a person" });
 });
 
+test("merged notes, an unknown area and a completion date reach the plan", () => {
+  const issuesOf = (change: object) =>
+    planCase(parseCases(JSON.stringify([{ ...VALID, ...change }]))[0]!, 0.4)
+      .issues;
+  const records = [{ id: 1, title: "Chess", uuid: "Case1", goal: "Win" }];
+  expect(
+    issuesOf({ projects: [{ title: "Chess", notes: "Play" }], records }),
+  ).toMatchObject([{ kind: "notes_merged", merged: "Play\n\nWin" }]);
+  expect(
+    issuesOf({ projects: [{ title: "Chess", area: "Attic" }], records }),
+  ).toMatchObject([{ kind: "invalid_value", value: "Attic" }]);
+  expect(
+    issuesOf({
+      projects: [
+        { title: "Chess", state: "completed", completedOn: "2025-02-03" },
+      ],
+      records,
+      about: "record",
+    }),
+  ).toMatchObject([
+    { kind: "project_completed", proposal: { to: "Completed: 2025" } },
+  ]);
+});
+
+test("a case whose merged notes raise an issue is left to a person", () => {
+  const one = {
+    ...VALID,
+    projects: [{ title: "Chess", notes: "Play" }],
+    records: [{ id: 1, title: "Chess", uuid: "Case1", goal: "Win" }],
+    answer: { choice: "keep" },
+  };
+  expect(checkCases(parseCases(JSON.stringify([one])), 0.4)).toMatchObject([
+    { outcome: "left to a person" },
+  ]);
+});
+
 test("a missing file or an unusable threshold is named", async () => {
   await withScratchDir(async (dir) => {
     const missing = await runCheck(join(dir, "none.json"));
@@ -142,6 +178,12 @@ test.each([
   [{ answer: { choice: "maybe" } }, 'whose "choice" is not'],
   [{ answer: { choice: "link", record: 9 } }, "it does not list"],
   [{ about: "record", answer: { choice: "link", record: 1 } }, "can't be"],
+  [{ about: "record", answer: { choice: "keep" } }, "can't be"],
+  [{ answer: { choice: "set-status" } }, "can't be"],
+  [{ hard: true }, 'a "hard" that is not'],
+  [{ projects: [{ title: "A", notes: 5 }] }, "that is not a text"],
+  [{ records: [{ id: 1, title: "A", area: ["B"] }] }, "that is not a text"],
+  [{ madeUp: "yes" }, 'a "madeUp" that is not'],
 ])("a case changed by %p is refused by its number", (change, message) => {
   const parse = () => parseCases(JSON.stringify([{ ...VALID, ...change }]));
   expect(parse).toThrow("Case 1");
