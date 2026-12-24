@@ -93,7 +93,7 @@ export class McpSession {
     });
     if (reply.protocolVersion !== PROTOCOL_VERSION) {
       throw new Error(
-        `The server answered with protocolVersion ${reply.protocolVersion}, not ${PROTOCOL_VERSION}.`,
+        `The server answered with protocolVersion ${String(reply.protocolVersion)}, not ${PROTOCOL_VERSION}.`,
       );
     }
     this.#send({ jsonrpc: "2.0", method: "notifications/initialized" });
@@ -121,8 +121,8 @@ export class McpSession {
   }
 
   #send(message: JsonObject): void {
-    this.#process.stdin.write(`${JSON.stringify(message)}\n`);
-    this.#process.stdin.flush();
+    void this.#process.stdin.write(`${JSON.stringify(message)}\n`);
+    void this.#process.stdin.flush();
   }
 
   async #readReplies(): Promise<void> {

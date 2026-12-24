@@ -50,14 +50,10 @@ export class LocalNocoDb {
     const base = await this.#call<Created>("POST", "/api/v2/meta/bases/", {
       title: NAME,
     });
-    const table = await this.#call<Created>(
-      "POST",
-      `/api/v2/meta/bases/${base.id}/tables`,
-      {
-        title: definitions.table,
-        table_name: definitions.table,
-        columns: definitions.fields.map(toColumn),
-      },
+    const tableId = await this.createTable(
+      base.id,
+      definitions.table,
+      definitions.fields,
     );
     const { token } = await this.#call<Created>("POST", "/api/v1/tokens", {
       description: NAME,
@@ -66,11 +62,28 @@ export class LocalNocoDb {
     const mcp = await this.#call<Created>("POST", mcpPath, { title: NAME });
     return {
       baseId: base.id,
-      tableId: table.id,
+      tableId,
       token,
       mcpId: mcp.id,
       mcpToken: mcp.token,
     };
+  }
+
+  async createTable(
+    baseId: string,
+    title: string,
+    fields: FieldDefinition[],
+  ): Promise<string> {
+    const { id } = await this.#call<Created>(
+      "POST",
+      `/api/v2/meta/bases/${baseId}/tables`,
+      { title, table_name: title, columns: fields.map(toColumn) },
+    );
+    return id;
+  }
+
+  async deleteTable(tableId: string): Promise<void> {
+    await this.#call("DELETE", `/api/v2/meta/tables/${tableId}`);
   }
 
   getTable(tableId: string): Promise<unknown> {

@@ -1,0 +1,26 @@
+{
+  "name": "prjsync",
+  "version": "0.2.0",
+  "description": "Syncs Things 3 projects to a NocoDB table",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "scripts": {
+    "start": "bun --no-env-file src/main.ts",
+    "check": "bun run typecheck && bun run lint && bun run test",
+    "typecheck": "bun check --no-script",
+    "lint": "bun lint --no-script --max-warnings 0 src dev lint",
+    "test": "bun --no-env-file test ./src ./dev",
+    "test:mirror": "PRJSYNC_TEST_NOCODB=mirror bun --no-env-file test ./src/nocodb/table.test.ts ./dev/nocodb/behaviour.test.ts",
+    "test:rebuild": "PRJSYNC_MIRROR_TESTS=1 bun --no-env-file test ./dev/mirror/mirror.test.ts",
+    "fmt": "bun fmt --no-script src dev lint",
+    "build": "bun --no-env-file dev/build/build.ts",
+    "build:release": "bun --no-env-file dev/build/build.ts --release"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0"
+  }
+}

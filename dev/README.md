@@ -6,10 +6,17 @@ The commands use `--no-env-file` because Bun otherwise loads a `.env` file from 
 
 ## Tests
 
-| Command                                                     | Needs                                                                                                      |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `bun --no-env-file test dev/`                               | Nothing outside the clone                                                                                  |
-| `PRJSYNC_MIRROR_TESTS=1 bun --no-env-file test dev/mirror/` | OrbStack, the export and the definitions file. Takes about 80 seconds and rebuilds the local NocoDB twice. |
+| Command                | Needs                                                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `bun run check`        | Nothing outside the clone but `bun install`                                                                                          |
+| `bun run test:mirror`  | The local NocoDB, running. Runs the client's tests on tables of its own, which it deletes afterwards.                                |
+| `bun run test:rebuild` | OrbStack, the export and the definitions file. Takes about 80 seconds and rebuilds the local NocoDB twice, which changes its tokens. |
+
+Only one process at a time may use the local NocoDB for tests.
+
+`src/nocodb/table.test.ts` and `nocodb/behaviour.test.ts` are written once and run at both levels. `openTestNocoDb` in `nocodb/test-nocodb.ts` gives them a table on the fake NocoDB, or on the local one when `PRJSYNC_TEST_NOCODB` is `mirror`. When the two disagree, correct `nocodb/fake-nocodb.ts`.
+
+`withTestCli` in `cli/test-cli.ts` runs `prjsync` from a copy of the source in a scratch folder, so its default home folder is a scratch folder too.
 
 ## Local NocoDB
 
@@ -20,9 +27,11 @@ The commands use `--no-env-file` because Bun otherwise loads a `.env` file from 
 | `projects-export-2026-11-21.json` | The JSON export of `Projects`                                   | `PRJSYNC_EXPORT_FILE`      |
 | `projects-definitions.json`       | Field names, types and select options                           | `PRJSYNC_DEFINITIONS_FILE` |
 | `mirror-env.sh`                   | Written by the rebuild: address, login, API token and MCP token |                            |
+| `test-home/config.json`           | Written by the rebuild, for `prjsync` run from source           |                            |
 
 - It listens on http://127.0.0.1:18090 only. The login is in `mirror-env.sh`.
 - NocoDB sets fields of type `CreatedTime` and `LastModifiedTime` itself, so the export's values for them are left out. That applies to `Last modified time`, which shows changes to the local copy only. `Created` is a `DateTime`, so its values come from the export.
+- `bun run start test` connects to it with the config in `test-home/`.
 - To stop it: `docker --context orbstack compose --file dev/mirror/compose.yaml stop`. Use `up --detach` in place of `stop` to start it again.
 
 ## NocoDB's MCP server

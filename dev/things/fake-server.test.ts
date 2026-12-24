@@ -146,7 +146,7 @@ test("a later read shows replaced and appended notes", async () => {
     expect(first.attributes).toEqual({ ...FIRST.attributes, notes });
     expect(second.attributes).toEqual({
       ...SECOND.attributes,
-      notes: `${SECOND.attributes.notes}\nOne more chapter.`,
+      notes: `${String(SECOND.attributes.notes)}\nOne more chapter.`,
     });
   });
 });

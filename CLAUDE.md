@@ -5,57 +5,79 @@ code in this repository.
 
 ## Project Overview
 
-prjsync - A Deno TypeScript CLI that synchronizes projects from Things 3 (macOS
-task manager) to NocoDB (database platform).
+prjsync - A Bun and TypeScript CLI that will synchronize projects from Things 3
+(macOS task manager) to a NocoDB table. It is being rebuilt: there is no `sync`
+command yet, and `README.md`, `docs/` and the release workflow still describe
+the old Deno version.
+
+## The gate
+
+`bun run check` runs the type check, the linter and the tests. Run it after
+every change. It needs Bun 1.5 and `bun install`, and nothing else: no
+container, token or export file.
 
 ## Commands
 
-- **Run development mode**: `deno task dev`
-- **Run CLI**: `deno task start [command] [options]`
-- **Sync projects**: `deno task start` or `deno task start sync`
-- **List projects**: `deno task start list-projects`
-- **Configure mappings**: `deno task start map`
-- **Run tests**: `deno task test`
-- **Format code**: `deno task fmt`
-- **Lint code**: `deno task lint`
+| Command                 | What it does                                                          |
+| ----------------------- | --------------------------------------------------------------------- |
+| `bun run check`         | The gate                                                              |
+| `bun run typecheck`     | Only the type check                                                   |
+| `bun run lint`          | Only the linter                                                       |
+| `bun run test`          | Only the tests                                                        |
+| `bun run test:mirror`   | The NocoDB client's tests against the local NocoDB (`dev/README.md`)  |
+| `bun run test:rebuild`  | The rebuild's tests. Rebuilds the local NocoDB twice, in 80 seconds   |
+| `bun run fmt`           | Formats `src/`, `dev/` and `lint/`                                    |
+| `bun run start test`    | Runs `prjsync test` from source. Any command and options can follow   |
+| `bun run build`         | Makes `dist/prjsync`, which uses test data only                       |
+| `bun run build:release` | Makes `dist/release/prjsync`, which uses REAL data. Never run it here |
 
-## Architecture
+`bun check` without `run` also starts the whole gate.
 
-The application follows a modular architecture with clear separation of
-concerns:
+## Test data and real data
 
-- **CLI Layer** (`src/cli/`): Command parsing and user interaction using Deno's
-  standard library
-- **API Layer** (`src/api/`): Abstractions for NocoDB REST API and Things
-  AppleScript integration
-- **Configuration** (`src/config/`): Persistent configuration management stored
-  in `~/.prjsync/`
-- **State Management** (`src/utils/state.ts`): Tracks sync history and
-  statistics
+Only a release build reaches `~/.prjsync` or a NocoDB that is not on this Mac.
+Source, tests and an ordinary build use `dev-data/test-home/`. No flag, variable
+or config value changes that, and no change may add one.
 
-## Key Technical Details
+- `src/release.ts` decides which kind of program is running.
+- `src/home/` is the only place that opens files. It refuses the real folder.
+- `src/nocodb/nocodb.ts` is the only place that uses the network. It refuses
+  other hosts.
+- The linter refuses `fetch`, `Bun`, other modules and the usual ways around an
+  import elsewhere in `src/`. That catches honest mistakes, not code written to
+  get past it, so read every change with this in mind.
 
-### NocoDB Integration
+## The token
 
-- Uses REST API with token authentication
-- Supports CRUD operations on table records
-- Handles pagination for large datasets
+The server can echo the token, so its messages never reach the screen or the
+log. Errors hold the request, the status and the names of our own fields. Three
+kinds of server text may be shown: an error code, a record's key, and the names
+in the table's definition. Each is refused when it shares four characters in a
+row with the token. An answer that repeats the whole token is not used at all.
 
-### Things App Integration
+`Token.reveal()` is for the request header and the config file only.
 
-- AppleScript for reading projects and their properties
-- No direct API, requires creative workarounds
-- Extracts project title, UUID, notes, and area
+## Writes
 
-### Sync Strategy
+Every failed write says whether it happened: `written` in the error and the log
+is `no`, `maybe` or `yes`. Never repeat a create on `maybe` or `yes` without
+looking for the record first.
 
-- One-way sync: Things projects → NocoDB records
-- Projects matched by title
-- Automatic UUID tracking
-- Field mapping system for flexible schema alignment
-- Visual mapping diagram in map command
+## Layout
 
-## Testing Approach
+- `src/main.ts`: reads the arguments and starts a command
+- `src/session.ts`: what every command goes through to get settings and the table
+- `src/commands/`: `config`, `map`, `status`, `test`
+- `src/settings/`: the config file, and flag, variable, file, default in that order
+- `src/nocodb/`: the client
+- `src/output/`: result, progress, warnings, errors and `prjsync.log`
+- `src/prompts/`: questions in the terminal
+- `dev/`: the local NocoDB, the fake NocoDB, the fake Things server and the
+  scenarios. See `dev/README.md`.
 
-Use Deno's built-in test runner with `@std/assert` for assertions. Test files
-follow the `*_test.ts` naming convention.
+## Rules
+
+- No comments in code. The linter checks this.
+- No outside packages. `@types/bun` is the only development dependency.
+- Tests write only inside `withScratchDir`.
+- This repo is public. Real projects, people and addresses stay in `dev-data/`.

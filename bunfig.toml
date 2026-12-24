@@ -1,0 +1,72 @@
+env = false
+
+[lint]
+typeAware = true
+plugins = ["./lint/no-comments.js"]
+
+[lint.rules]
+"house/no-comments" = "error"
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/no-unused-vars" = "error"
+"@typescript-eslint/no-floating-promises" = "error"
+
+[[lint.overrides]]
+files = ["dev/**", "src/**/*.test.ts"]
+
+[lint.overrides.rules]
+"@typescript-eslint/no-unsafe-argument" = "off"
+"@typescript-eslint/no-unsafe-assignment" = "off"
+"@typescript-eslint/no-unsafe-member-access" = "off"
+"@typescript-eslint/no-unsafe-return" = "off"
+"@typescript-eslint/no-base-to-string" = "off"
+"@typescript-eslint/require-await" = "off"
+
+[[lint.overrides]]
+files = ["src/**"]
+
+[lint.overrides.rules]
+"no-console" = "error"
+"no-restricted-syntax" = [
+  "error",
+  { selector = "ImportExpression", message = "Import at the top of the file, where the linter checks it." },
+  { selector = "MemberExpression[object.type='MetaProperty'][property.name='require']", message = "Import at the top of the file, where the linter checks it." },
+  { selector = "CallExpression[callee.name='require']", message = "Import at the top of the file, where the linter checks it." },
+]
+"no-restricted-properties" = [
+  "error",
+  { object = "process", property = "getBuiltinModule", message = "Import at the top of the file, where the linter checks it." },
+]
+"no-restricted-globals" = [
+  "error",
+  { name = "Bun", message = "Use the node: modules. Bun.write can upload." },
+  { name = "globalThis", message = "Name the global itself." },
+  { name = "fetch", message = "Only src/nocodb/nocodb.ts uses the network." },
+  { name = "WebSocket", message = "Only src/nocodb/nocodb.ts uses the network." },
+  { name = "EventSource", message = "Only src/nocodb/nocodb.ts uses the network." },
+  { name = "XMLHttpRequest", message = "Only src/nocodb/nocodb.ts uses the network." },
+]
+"no-restricted-imports" = [
+  "error",
+  { patterns = [
+    { regex = "^(?!\\.|node:(path|util|readline|stream)$)", message = "Files are opened in src/home/, the network in src/nocodb/nocodb.ts." },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["src/nocodb/nocodb.ts"]
+
+[lint.overrides.rules]
+"no-restricted-globals" = "off"
+
+[[lint.overrides]]
+files = ["src/release.ts", "src/home/**", "src/**/*.test.ts"]
+
+[lint.overrides.rules]
+"no-restricted-imports" = "off"
+
+[[lint.overrides]]
+files = ["src/**/*.test.ts"]
+
+[lint.overrides.rules]
+"no-restricted-globals" = "off"
+"no-restricted-syntax" = "off"

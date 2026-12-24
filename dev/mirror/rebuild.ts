@@ -1,5 +1,13 @@
 import { hasSameFields, toDefinitions } from "../definitions/definitions.ts";
-import { CONNECTION_FILE, DEFINITIONS_FILE, EXPORT_FILE } from "../paths.ts";
+import {
+  CONNECTION_FILE,
+  DEFINITIONS_FILE,
+  EXPORT_FILE,
+  TEST_HOME,
+} from "../paths.ts";
+import { Home } from "../../src/home/home.ts";
+import { Token } from "../../src/nocodb/token.ts";
+import { saveConfig } from "../../src/settings/config.ts";
 import { listedRecords } from "../scenarios/scenarios.ts";
 import {
   deleteConnection,
@@ -12,6 +20,13 @@ import { loadDefinitions, loadExport, toMirrorRecords } from "./records.ts";
 
 const definitionsFile =
   process.env.PRJSYNC_DEFINITIONS_FILE ?? DEFINITIONS_FILE;
+const TEST_MAPPINGS = {
+  "Project Name": "title",
+  "Things UUID": "id",
+  Goal: "notes",
+  Area: "area",
+  Status: "status",
+};
 const exportFile = process.env.PRJSYNC_EXPORT_FILE ?? EXPORT_FILE;
 
 try {
@@ -52,10 +67,18 @@ async function rebuild(): Promise<void> {
     CONNECTION_FILE,
     toConnection(LOCAL_URL, login, access),
   );
+  await saveConfig(await Home.open(TEST_HOME), {
+    nocodbUrl: LOCAL_URL,
+    nocodbToken: new Token(access.token),
+    tableId: access.tableId,
+    fieldMappings: TEST_MAPPINGS,
+    otherKeys: {},
+  });
   console.log(`Definitions: ${definitions.source}`);
   console.log(`Fields: ${built.fields.length}`);
   console.log(
     `Records: ${count} (${exported.length} from the export, ${scenarios.length} from the scenarios)`,
   );
   console.log(`Connection details: ${CONNECTION_FILE}`);
+  console.log(`Config of the test home folder: ${TEST_HOME}`);
 }

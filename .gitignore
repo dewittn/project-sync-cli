@@ -1,7 +1,3 @@
-# Debug output directory
-.prjsync-debug/
-.nocodb-things-debug/
-
 # OS files
 .DS_Store
 *.swp
@@ -12,8 +8,10 @@
 .vscode/
 .idea/
 
-# Deno
-.deno/
+# Bun
+node_modules/
+dist/
+*.tsbuildinfo
 
 # Local development data and secrets (never commit)
 dev-data/

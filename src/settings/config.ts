@@ -1,0 +1,105 @@
+import { Failure } from "../failure.ts";
+import type { Home } from "../home/home.ts";
+import { Token } from "../nocodb/token.ts";
+
+const CONFIG_FILE = "config.json";
+const DROPPED_KEYS = ["syncDirection", "autoSync", "syncInterval", "tableName"];
+
+export type FieldMappings = Record<string, string>;
+
+export type Config = {
+  nocodbUrl?: string;
+  nocodbToken?: Token;
+  projectName?: string;
+  tableId?: string;
+  fieldMappings: FieldMappings;
+  otherKeys: Record<string, unknown>;
+};
+
+export async function loadConfig(home: Home): Promise<Config> {
+  const config = await loadConfigIfAny(home);
+  if (config) return config;
+  throw new Failure(
+    `There is no ${CONFIG_FILE} in ${home.folder}. Make one with \`prjsync config --set\`.`,
+  );
+}
+
+export async function loadConfigIfAny(home: Home): Promise<Config | undefined> {
+  const text = await home.read(CONFIG_FILE);
+  if (text === undefined) return undefined;
+  const values = parse(text);
+  if (values === undefined) throw unusable(home, "it is not valid JSON");
+  if (!isObject(values)) throw unusable(home, "it does not hold an object");
+
+  const {
+    nocodbUrl,
+    nocodbToken,
+    projectName,
+    tableId,
+    fieldMappings = {},
+    ...rest
+  } = values;
+  for (const [key, value] of Object.entries({
+    nocodbUrl,
+    nocodbToken,
+    projectName,
+    tableId,
+  })) {
+    if (value !== undefined && typeof value !== "string")
+      throw unusable(home, `"${key}" is not text`);
+  }
+  if (!isMappings(fieldMappings))
+    throw unusable(home, '"fieldMappings" does not map names to names');
+
+  return {
+    nocodbUrl: nocodbUrl as string | undefined,
+    nocodbToken: nocodbToken ? new Token(nocodbToken as string) : undefined,
+    projectName: projectName as string | undefined,
+    tableId: tableId as string | undefined,
+    fieldMappings,
+    otherKeys: Object.fromEntries(
+      Object.entries(rest).filter(([key]) => !DROPPED_KEYS.includes(key)),
+    ),
+  };
+}
+
+export async function saveConfig(
+  home: Home,
+  { otherKeys, nocodbToken, ...known }: Config,
+): Promise<void> {
+  const values = {
+    ...otherKeys,
+    ...known,
+    nocodbToken: nocodbToken?.reveal(),
+  };
+  await home.write(CONFIG_FILE, `${JSON.stringify(values, null, 2)}\n`);
+}
+
+export function emptyConfig(): Config {
+  return { fieldMappings: {}, otherKeys: {} };
+}
+
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+function unusable(home: Home, cause: string): Failure {
+  return new Failure(
+    `${CONFIG_FILE} in ${home.folder} cannot be used: ${cause}.`,
+  );
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isMappings(value: unknown): value is FieldMappings {
+  return (
+    isObject(value) &&
+    Object.values(value).every((property) => typeof property === "string")
+  );
+}

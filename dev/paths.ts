@@ -7,3 +7,4 @@ export const EXPORT_FILE = join(DEV_DATA, "projects-export-2026-11-21.json");
 export const CONNECTION_FILE = join(DEV_DATA, "mirror-env.sh");
 export const FAKE_THINGS_FILE = join(DEV_DATA, "fake-things.json");
 export const SAMPLE_FILE = join(DEV_DATA, "things-sample-project.json");
+export const TEST_HOME = join(DEV_DATA, "test-home");

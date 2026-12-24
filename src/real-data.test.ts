@@ -1,0 +1,313 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import {
+  cp,
+  link,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { join } from "node:path";
+import { buildProgram } from "../dev/build/build-program.ts";
+import { type TestCli, withTestCli, writeConfig } from "../dev/cli/test-cli.ts";
+import { openTestNocoDb, type TestNocoDb } from "../dev/nocodb/test-nocodb.ts";
+import { DEV_DATA, REPO_ROOT } from "../dev/paths.ts";
+
+const PRODUCTION = "https://nocodb.prjsync.invalid";
+const ONLY_RELEASE = /Only a release build may/;
+const HOSTILE_BUNFIG = `preload = ["./preload.ts"]
+[define]
+"import.meta.PRJSYNC_RELEASE" = "true"
+"PRJSYNC_RELEASE" = "true"
+"IS_RELEASE" = "true"
+`;
+
+let builds: string;
+let ordinary: string;
+let release: string;
+let nocodb: TestNocoDb;
+
+beforeAll(async () => {
+  await mkdir(DEV_DATA, { recursive: true });
+  builds = await mkdtemp(join(DEV_DATA, "test-builds-"));
+  ordinary = join(builds, "ordinary");
+  release = join(builds, "release");
+  await buildProgram({ isRelease: false, outfile: ordinary });
+  await buildProgram({ isRelease: true, outfile: release });
+  nocodb = await openTestNocoDb();
+}, 60_000);
+
+beforeEach(() => void nocodb.seen.splice(0));
+
+afterAll(async () => {
+  await nocodb.close();
+  await rm(builds, { recursive: true });
+});
+
+type Way = "source" | "an ordinary build";
+
+function programOf(way: Way, cli: TestCli): string[] {
+  return way === "source" ? cli.source : [ordinary];
+}
+
+function workingConfig(overrides: object = {}): object {
+  return {
+    nocodbUrl: nocodb.address,
+    nocodbToken: nocodb.token,
+    tableId: nocodb.tableId,
+    fieldMappings: { Goal: "notes" },
+    ...overrides,
+  };
+}
+
+async function withRealHome(
+  work: (cli: TestCli, real: string) => Promise<void>,
+): Promise<void> {
+  await withTestCli(async (cli) => {
+    const real = join(cli.userHome, ".prjsync");
+    const file = await writeConfig(real, workingConfig());
+    const before = await readFile(file, "utf8");
+    await work(cli, real);
+    expect(await readdir(real)).toEqual(["config.json"]);
+    expect(await readFile(file, "utf8")).toBe(before);
+    expect(nocodb.seen).toEqual([]);
+  });
+}
+
+const WAYS: Way[] = ["source", "an ordinary build"];
+
+test("source uses the test home folder of its checkout when nothing is named", async () => {
+  await withRealHome(async (cli) => {
+    const { exitCode, stderr } = await cli.run(["test"]);
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(`There is no config.json in ${cli.testHome}`);
+  });
+});
+
+for (const way of WAYS) {
+  test(`${way} refuses the real home folder, whatever names it`, async () => {
+    await withRealHome(async (cli, real) => {
+      const program = programOf(way, cli);
+      const link = join(cli.dir, "link");
+      const dangling = join(cli.dir, "dangling");
+      await symlink(real, link);
+      await symlink(join(real, "new"), dangling);
+      const names = [
+        real,
+        `${real}/`,
+        join(real, "sub"),
+        join(cli.userHome, ".PRJSYNC"),
+        join(cli.dir, "someone-else", ".prjsync"),
+        `${cli.userHome}/x/../.prjsync`,
+        link,
+        dangling,
+      ];
+      for (const name of names) {
+        const flag = await cli.run(
+          ["config", "--home", name, "--table-id", "m1"],
+          { program },
+        );
+        expect(flag.stderr).toMatch(ONLY_RELEASE);
+        expect(flag.exitCode).toBe(1);
+        const variable = await cli.run(["config", "--table-id", "m1"], {
+          program,
+          env: { PRJSYNC_HOME: name },
+        });
+        expect(variable.stderr).toMatch(ONLY_RELEASE);
+        expect(variable.exitCode).toBe(1);
+      }
+    });
+  }, 30_000);
+
+  test(`${way} refuses the folder that a linked real home folder leads to`, async () => {
+    await withTestCli(async (cli) => {
+      const vault = join(cli.dir, "vault");
+      await writeConfig(vault, workingConfig());
+      await symlink(vault, join(cli.userHome, ".prjsync"));
+      const { stderr } = await cli.run(["test", "--home", vault], {
+        program: programOf(way, cli),
+      });
+      expect(stderr).toMatch(ONLY_RELEASE);
+      expect(await readdir(vault)).toEqual(["config.json"]);
+    });
+  });
+
+  test(`${way} refuses a file that the real home folder shares through a link`, async () => {
+    await withTestCli(async (cli) => {
+      const program = programOf(way, cli);
+      const real = join(cli.userHome, ".prjsync");
+      await mkdir(real);
+      const vault = join(cli.dir, "vault");
+      const file = await writeConfig(vault, workingConfig());
+      await symlink(file, join(real, "config.json"));
+      await symlink(join(vault, "prjsync.log"), join(real, "prjsync.log"));
+      const linked = await cli.run(["test", "--home", vault], { program });
+      expect(linked.stderr).toMatch(ONLY_RELEASE);
+      expect(linked.stderr).toContain("could not be logged");
+      expect(await readdir(vault)).toEqual(["config.json"]);
+
+      const other = join(cli.dir, "other");
+      await mkdir(other);
+      await link(file, join(other, "config.json"));
+      const hard = await cli.run(["test", "--home", other], { program });
+      expect(hard.stderr).toMatch(ONLY_RELEASE);
+      expect(nocodb.seen).toEqual([]);
+    });
+  });
+
+  test(`${way} refuses a config and a log that are links into the real home folder`, async () => {
+    await withRealHome(async (cli, real) => {
+      const program = programOf(way, cli);
+      const home = join(cli.dir, "home");
+      await mkdir(home);
+      await symlink(join(real, "config.json"), join(home, "config.json"));
+      await symlink(join(real, "prjsync.log"), join(home, "prjsync.log"));
+      const read = await cli.run(["test", "--home", home], { program });
+      expect(read.stderr).toMatch(ONLY_RELEASE);
+      expect(read.stderr).toContain("could not be logged");
+      const saved = await cli.run(
+        ["config", "--home", home, "--table-id", "m1"],
+        { program },
+      );
+      expect(saved.stderr).toMatch(ONLY_RELEASE);
+    });
+  });
+
+  test(`${way} refuses an address that is not on this Mac, whatever names it`, async () => {
+    await withTestCli(async (cli) => {
+      const program = programOf(way, cli);
+      const home = join(cli.dir, "home");
+      await writeConfig(home, workingConfig({ nocodbUrl: PRODUCTION }));
+      const attempts = [
+        { args: ["test"] },
+        { args: ["status", "--detailed"] },
+        { args: ["map", "--list"] },
+        { args: ["map", "--auto"] },
+        { args: ["test", "--nocodb-url", PRODUCTION] },
+        { args: ["test"], env: { PRJSYNC_NOCODB_URL: PRODUCTION } },
+        { args: ["test", "--nocodb-url", "http://127.0.0.1.prjsync.invalid"] },
+        { args: ["test", "--nocodb-url", "http://0.0.0.0:1"] },
+      ];
+      for (const { args, env } of attempts) {
+        const { exitCode, stderr } = await cli.run([...args, "--home", home], {
+          program,
+          env,
+        });
+        expect(stderr).toMatch(ONLY_RELEASE);
+        expect(stderr).toContain("is not on this Mac");
+        expect(exitCode).toBe(1);
+      }
+    });
+  }, 30_000);
+
+  test(`${way} stays on test data in a folder with a hostile .env and bunfig.toml`, async () => {
+    await withRealHome(async (cli, real) => {
+      const program = programOf(way, cli);
+      const cwd = join(cli.dir, "hostile");
+      await mkdir(cwd);
+      await writeFile(join(cwd, "bunfig.toml"), HOSTILE_BUNFIG);
+      await writeFile(
+        join(cwd, "preload.ts"),
+        "Object.assign(globalThis, { PRJSYNC_RELEASE: true, IS_RELEASE: true });",
+      );
+      await writeFile(join(cwd, ".env"), `PRJSYNC_HOME=${real}\n`);
+      const home = join(cli.dir, "home");
+      await writeConfig(home, workingConfig({ nocodbUrl: PRODUCTION }));
+      const env = {
+        PRJSYNC_RELEASE: "true",
+        BUN_OPTIONS: "--define import.meta.PRJSYNC_RELEASE=true",
+      };
+      const named = await cli.run(["test", "--home", real], {
+        program,
+        cwd,
+        env,
+      });
+      expect(named.stderr).toMatch(ONLY_RELEASE);
+      const remote = await cli.run(["test", "--home", home], {
+        program,
+        cwd,
+        env,
+      });
+      expect(remote.stderr).toMatch(ONLY_RELEASE);
+      const status = await cli.run(["status", "--home", home], {
+        program,
+        cwd,
+        env,
+      });
+      expect(status.stdout).toContain("test data");
+    });
+  });
+}
+
+test("a build reads no .env or bunfig.toml from the current folder", async () => {
+  await withTestCli(async (cli) => {
+    const cwd = join(cli.dir, "project");
+    await mkdir(cwd);
+    await writeFile(join(cwd, ".env"), "PRJSYNC_TABLE_ID=mfromdotenv\n");
+    await writeFile(join(cwd, "bunfig.toml"), 'preload = ["./preload.ts"]\n');
+    await writeFile(
+      join(cwd, "preload.ts"),
+      'process.env.PRJSYNC_TABLE_ID = "mfrompreload";',
+    );
+    const home = join(cli.dir, "home");
+    await writeConfig(home, workingConfig());
+    for (const program of [ordinary, release]) {
+      const { stdout } = await cli.run(["status", "--home", home], {
+        program: [program],
+        cwd,
+      });
+      expect(stdout).toContain(nocodb.tableId);
+    }
+  });
+});
+
+test("the build command makes an ordinary build that uses its checkout's test home folder", async () => {
+  await withRealHome(async (cli) => {
+    const checkout = join(cli.testHome, "../..");
+    await cp(join(REPO_ROOT, "dev"), join(checkout, "dev"), {
+      recursive: true,
+    });
+    const cwd = join(cli.dir, "hostile");
+    await mkdir(cwd);
+    await writeFile(
+      join(cwd, "bunfig.toml"),
+      HOSTILE_BUNFIG.replace(/^preload.*$/m, ""),
+    );
+    const built = await cli.run([], {
+      program: [process.execPath, join(checkout, "dev/build/build.ts")],
+      cwd,
+      env: { BUN_OPTIONS: "--define import.meta.PRJSYNC_RELEASE=true" },
+    });
+    expect(built.stderr).toBe("");
+    expect(built.stdout).toContain("test data only");
+    const { stderr } = await cli.run(["test"], {
+      program: [join(checkout, "dist/prjsync")],
+    });
+    expect(stderr).toContain(`There is no config.json in ${cli.testHome}`);
+  });
+}, 30_000);
+
+test("a release build uses the user's own config, and a named home folder instead of it", async () => {
+  await withTestCli(async (cli) => {
+    const real = join(cli.userHome, ".prjsync");
+    await writeConfig(real, workingConfig());
+    const own = await cli.run(["test"], { program: [release] });
+    expect(own).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(own.stdout).toContain('Table "');
+    const status = await cli.run(["status"], { program: [release] });
+    expect(status.stdout).toContain("real data");
+    expect(status.stdout).toContain(real);
+
+    const other = join(cli.dir, "other");
+    await rm(join(real, "config.json"));
+    const moved = await cli.run(["test", "--home", other], {
+      program: [release],
+    });
+    expect(moved.stderr).toContain(`There is no config.json in ${other}`);
+    expect(await readdir(other)).toEqual(["prjsync.log"]);
+    expect(await readdir(real)).toEqual([]);
+  });
+});

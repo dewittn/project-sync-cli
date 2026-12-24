@@ -1,0 +1,67 @@
+import { Failure } from "./failure.ts";
+import type { Home } from "./home/home.ts";
+import { NocoDb } from "./nocodb/nocodb.ts";
+import { Table } from "./nocodb/table.ts";
+import type { Report } from "./output/report.ts";
+import { type Config, loadConfig } from "./settings/config.ts";
+import {
+  resolveSettings,
+  type SettingFlags,
+  type Settings,
+} from "./settings/settings.ts";
+
+export class Session {
+  readonly home: Home;
+  readonly report: Report;
+  readonly flags: SettingFlags;
+
+  constructor(home: Home, report: Report, flags: SettingFlags) {
+    this.home = home;
+    this.report = report;
+    this.flags = flags;
+  }
+
+  async loadSettings(): Promise<Settings> {
+    return this.resolve(await loadConfig(this.home));
+  }
+
+  resolve(config: Config): Settings {
+    return resolveSettings(this.flags, process.env, config);
+  }
+
+  async openTable(settings: Settings): Promise<Table> {
+    const { nocodbUrl, nocodbToken, tableId } = settings;
+    if (!nocodbUrl) throw missing("NocoDB address", "--nocodb-url <url>");
+    if (!nocodbToken) throw missing("NocoDB token", "--set");
+    if (!tableId) throw missing("table ID", "--table-id <id>");
+    const nocodb = new NocoDb(nocodbUrl, nocodbToken, (message) =>
+      this.report.progress(message),
+    );
+    return Table.open(nocodb, tableId);
+  }
+
+  async openMappedTable(settings: Settings): Promise<Table> {
+    const table = await this.openTable(settings);
+    checkMappedFields(table, settings);
+    return table;
+  }
+}
+
+export function checkMappedFields(
+  { title, fields }: Table,
+  { fieldMappings }: Pick<Settings, "fieldMappings">,
+): void {
+  const [unknown] = Object.keys(fieldMappings).filter(
+    (name) => !fields.includes(name),
+  );
+  if (unknown === undefined) return;
+  throw new Failure(
+    `The config maps the field "${unknown}", which the table "${title}" does not have. Remove it with \`prjsync map --remove "${unknown}"\`.`,
+  );
+}
+
+function missing(name: string, option: string): Failure {
+  return new Failure(
+    `The settings hold no ${name}. Set it with \`prjsync config ${option}\`.`,
+  );
+}
