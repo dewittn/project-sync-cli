@@ -22,7 +22,7 @@ The commands use `--no-env-file` because Bun otherwise loads a `.env` file from 
 | `mirror-env.sh`                   | Written by the rebuild: address, login, API token and MCP token |                            |
 
 - It listens on http://127.0.0.1:18090 only. The login is in `mirror-env.sh`.
-- NocoDB sets the fields of type `CreatedTime` and `LastModifiedTime` (`Created` and `Last modified time`) itself, so the export's values for them are left out. They show when the local copy was built.
+- NocoDB sets fields of type `CreatedTime` and `LastModifiedTime` itself, so the export's values for them are left out. That applies to `Last modified time`, which shows changes to the local copy only. `Created` is a `DateTime`, so its values come from the export.
 - To stop it: `docker --context orbstack compose --file dev/mirror/compose.yaml stop`. Use `up --detach` in place of `stop` to start it again.
 
 ## NocoDB's MCP server

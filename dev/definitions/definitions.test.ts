@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import {
   checkDefinitions,
+  type FieldDefinition,
   hasSameFields,
+  type TableDefinitions,
   toDefinitions,
 } from "./definitions.ts";
 
@@ -60,6 +62,43 @@ test("compares fields without their option colors", () => {
       withOptions([{ title: "Later" }]),
     ),
   ).toBeFalse();
+});
+
+const NAME = { title: "Name", type: "SingleLineText" };
+const STATUS = {
+  title: "Status",
+  type: "SingleSelect",
+  options: [{ title: "Now" }, { title: "Later" }],
+};
+const withFields = (fields: FieldDefinition[]): TableDefinitions => ({
+  source: "",
+  table: "Projects",
+  fields,
+});
+
+test("the order of the fields does not matter", () => {
+  expect(
+    hasSameFields(withFields([NAME, STATUS]), withFields([STATUS, NAME])),
+  ).toBeTrue();
+});
+
+test.each<[string, FieldDefinition[]]>([
+  ["a missing field", [NAME]],
+  ["an extra field", [NAME, STATUS, { title: "Goal", type: "LongText" }]],
+  ["a repeated field", [NAME, STATUS, NAME]],
+  ["a field repeated in place of another", [NAME, NAME]],
+  ["a renamed field", [{ ...NAME, title: "Title" }, STATUS]],
+  ["another type", [{ ...NAME, type: "LongText" }, STATUS]],
+  ["another display value", [{ ...NAME, isDisplayValue: true }, STATUS]],
+  ["a missing option", [NAME, { ...STATUS, options: [{ title: "Now" }] }]],
+  [
+    "another order of options",
+    [NAME, { ...STATUS, options: STATUS.options.toReversed() }],
+  ],
+])("%s is a difference, both ways round", (_, fields) => {
+  const original = withFields([NAME, STATUS]);
+  expect(hasSameFields(withFields(fields), original)).toBeFalse();
+  expect(hasSameFields(original, withFields(fields))).toBeFalse();
 });
 
 test.each([

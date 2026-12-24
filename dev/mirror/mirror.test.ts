@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
   hasSameFields,
+  sortByTitle,
   type TableDefinitions,
   TYPES_SET_BY_NOCODB,
   toDefinitions,
@@ -172,7 +173,7 @@ describe.skipIf(!process.env.PRJSYNC_MIRROR_TESTS)("the local NocoDB", () => {
       });
       const read = await loadDefinitions(file);
       expect(hasSameFields(read, definitions)).toBeTrue();
-      expect(read.fields).toEqual(definitions.fields);
+      expect(sortByTitle(read.fields)).toEqual(sortByTitle(definitions.fields));
     });
   });
 

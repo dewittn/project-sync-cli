@@ -93,9 +93,13 @@ export function hasSameFields(
   other: TableDefinitions,
 ): boolean {
   return isDeepStrictEqual(
-    one.fields.map(withoutColors),
-    other.fields.map(withoutColors),
+    sortByTitle(one.fields).map(withoutColors),
+    sortByTitle(other.fields).map(withoutColors),
   );
+}
+
+export function sortByTitle(fields: FieldDefinition[]): FieldDefinition[] {
+  return fields.toSorted((a, b) => a.title.localeCompare(b.title));
 }
 
 function withoutColors({ options, ...field }: FieldDefinition): object {
