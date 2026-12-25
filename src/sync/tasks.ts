@@ -6,17 +6,22 @@ import type {
   Plan,
   ProjectDecision,
   ProjectRef,
+  ProjectState,
   RecordId,
   RecordRef,
   TagChange,
   Texts,
 } from "../planning/plan.ts";
 import type { NewProject } from "../things/project-writer.ts";
-import type { ThingsProjects } from "../things/projects.ts";
+import type { OpenProject, ThingsProjects } from "../things/projects.ts";
 import type { OpenCreation } from "./journal.ts";
 import type { Change, Counts, MergeIssue, Values } from "./result.ts";
 
 export type Snapshot = { things: ThingsProjects; records: TableRecord[] };
+
+export type FoundProject = Omit<OpenProject, "tags"> & {
+  state: ProjectState;
+};
 
 export type Step =
   | { kind: "update record" | "create record"; changes: FieldChange[] }
@@ -109,6 +114,27 @@ export function findRecord(
   id: RecordId | undefined,
 ): TableRecord | undefined {
   return snapshot.records.find((row) => String(row[primaryKey]) === String(id));
+}
+
+export function findProject(
+  { things }: Snapshot,
+  projectId: string,
+): FoundProject | undefined {
+  const { open, closed, setAside } = things;
+  const found = [
+    ...open.map((project) => ({ ...project, state: "open" as const })),
+    ...closed,
+    ...setAside.map(({ id, title, reason }) => ({
+      id,
+      title,
+      notes: "",
+      area: null,
+      state: reason,
+    })),
+  ].find(({ id }) => id === projectId);
+  if (!found) return undefined;
+  const { id, title, notes, area, state } = found;
+  return { id, title, notes, area, state };
 }
 
 export function readExpected(

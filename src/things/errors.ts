@@ -2,7 +2,7 @@ import { Failure } from "../failure.ts";
 import type { Written } from "../nocodb/request-error.ts";
 
 const WRITTEN_TEXT: Record<Written, string> = {
-  no: "Nothing was written.",
+  no: "This was not written.",
   maybe: "It may have been written all the same.",
   yes: "It was written all the same.",
 };

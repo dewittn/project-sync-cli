@@ -161,7 +161,7 @@ matching. These rules keep it safe to kill and to repeat:
 - `sync.lock` is locked by macOS while a run lives, so a killed run frees it.
 - A record that can't be written (full disk) stops the whole run.
 
-Three limits are known and accepted:
+Five limits are known and accepted:
 
 - When a text was written but the run didn't learn it (a lost answer, a kill), and
   the owner then puts exactly the old text back on that side, the next run takes
@@ -171,30 +171,89 @@ Three limits are known and accepted:
 - The journal and the last synced texts are on one Mac. Two Macs that sync the
   same table can overwrite an edit or make a project twice, so always sync from
   the same one.
+- An edit of the decisions file in the instant before a new choice doesn't stop it.
+- A sync that is killed loses its list of other items that Things changed.
 
 All records are lines of JSON that are only added to, in the home folder. The
 owner's decisions are in `prjsync-decisions.md`, in the folder set with
-`prjsync config --decisions-folder`. prjsync never changes that file. A line that means nothing stops the run, except
-one that starts with `>`, and so does a file without a section. Ids and keys that
-match nothing are only mentioned. Outside a release build the folder must be
-inside the test home folder.
+`prjsync config --decisions-folder`. A line that means nothing stops the run,
+except one that starts with `>`, and so does a file without a section. Ids and
+keys that match nothing are only mentioned. Outside a release build the folder
+must be inside the test home folder.
 
 After a change to `src/sync/`, `interrupted-run.test.ts` and
 `any-projects.test.ts` matter most: they stop a run at every write and every
 record, and compare the end with a complete run.
 
+## Agent mode
+
+`--agent` or `PRJSYNC_AGENT=1` turns it on. The user is then a small local model
+that nobody watches. `sync` replies with the rules and the first open issue,
+`resolve` settles one issue and shows the next, `report` prints the facts.
+Without agent mode, `resolve` and `report` serve the owner, and the journal says
+that a person chose.
+
+- Only the commands in `AGENT_COMMANDS` in `src/commands/arguments.ts` run. A new
+  command is refused until someone adds it there.
+- A printed command holds `--agent`, so the journal names the right chooser even
+  when the mode was turned on with the flag. The model test shows the same text.
+- `resolve` never writes on its own. `src/sync/choice-work.ts` turns a choice into
+  tasks for `carryOutAll`, which a sync uses too. `finishChoice` in
+  `src/sync/finish-choice.ts` also finishes a choice that an earlier command left,
+  before anything else happens.
+- Both sides are read again for every `resolve`. `issue-ids.jsonl` holds a hash of
+  each fact that was last shown. If one differs, nothing changes and the issue is
+  shown again. An issue is marked as shown only after it was printed.
+- An id such as `i7` stays with its issue until a full listing no longer has it,
+  and is never given out again.
+- A choice is in `journal.jsonl` before it is carried out, with the old values of
+  every record it touches, who chose and why. That is enough to put it back.
+- After one failed try the agent can only defer that issue. A retry whose issue is
+  still open is a failed try.
+- A retry changes only the project and the record that its issue names, or one that
+  prjsync made for them. `src/sync/retry.ts` decides that.
+- What the owner writes in the decisions file after a choice was saved comes first.
+  `src/sync/owner-lines.ts` compares the two. The choice is dropped, unless it was
+  carried out already, and the owner's line stays.
+- When NocoDB can't be read after a write with no clear answer, the choice stays
+  unfinished, and the next command finishes it.
+- What came of a choice is put into words only in `src/agent/describe-choice.ts`.
+  Replies, the report and the line of a stopped command all use it. It says what
+  the journal and a new read show, and what is not known.
+- Only the journal shows what a choice did, never the data alone. A change that was
+  confirmed is `written`. One that was sent, never confirmed and is there now is
+  `found`: nobody knows who made it. One that was never sent is the owner's, so the
+  choice is dropped and no record goes on the ignore list for it.
+- The report covers a session: the latest sync, and the syncs before it that began
+  less than twelve hours apart.
+- A refused choice exits with zero and starts with "Nothing was changed", unless
+  an earlier choice was finished first. Then the reply starts with that one. A
+  command that couldn't run is one line on stderr, with a non-zero exit code.
+- No reply, reason, question or text may hold eight characters in a row of the
+  token. `sendReply` checks every reply once more.
+- `src/sync/decisions-edit.ts` changes the decisions file. It adds and removes
+  only prjsync's own lines and checks the new text before it is saved. Every
+  other character stays, line endings included. prjsync never runs git.
+- The JSON form of a reply is the reply itself, and the Markdown is made from it.
+  So a new fact goes into the reply, never only into the Markdown.
+
+After a change here, `killed-choice.test.ts` and `any-commands.test.ts` matter
+most. The first stops every kind of choice at every point. The second sends
+invented commands and checks that only what an issue named can change.
+
 ## Layout
 
 - `src/main.ts`: reads the arguments and starts a command
 - `src/session.ts`: what every command goes through to get settings and the table
-- `src/commands/`: `config`, `map`, `status`, `sync`, `test`
+- `src/commands/`: `config`, `map`, `report`, `resolve`, `status`, `sync`, `test`
 - `src/sync/`: carries the plan out, and keeps the records of every run
 - `src/settings/`: the config file, and flag, variable, file, default in that order
 - `src/nocodb/`: the client
 - `src/planning/`: decides what a sync should change
 - `src/things/`: the Things adapter. `things.ts` is what other code uses
-- `src/agent/`: an issue as the agent sees it, in Markdown and JSON, the commands
-  it may answer with, and the rules in `rules.md`, which the owner edits
+- `src/agent/`: the replies in Markdown and JSON, the commands an issue offers,
+  the check of a choice, the report, and the rules in `rules.md`, which the owner
+  edits
 - `src/output/`: result, progress, warnings, errors and `prjsync.log`
 - `src/prompts/`: questions in the terminal
 - `dev/`: the local NocoDB, the fake NocoDB, the fake Things server, the

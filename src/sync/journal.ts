@@ -1,7 +1,9 @@
 import type { Written } from "../nocodb/request-error.ts";
 import type { RecordId } from "../planning/plan.ts";
+import type { Choice, ChoiceEntry, StoredChoice } from "./choices.ts";
 import type { JsonLines } from "./json-lines.ts";
 import type { Change, Values } from "./result.ts";
+import { isSameId } from "./values.ts";
 
 type Stamp = { runId: string; time: string };
 export type TakeStamp = () => Stamp;
@@ -24,9 +26,14 @@ export type JournalEntry =
       written: Written;
       problem: string | null;
     } & Stamp)
-  | ({ event: "settled"; changeId: string } & Stamp);
+  | ({ event: "settled"; changeId: string } & Stamp)
+  | ChoiceEntry;
+
+type AboutChange = Exclude<JournalEntry, ChangeEntry | ChoiceEntry>;
 
 export type ChangeCount = { made: number; unclear: number };
+
+export type ChoiceChange = { change: ChangeEntry; written: Written };
 
 export type OpenCreation = {
   change: ChangeEntry;
@@ -54,6 +61,7 @@ export class Journal {
           });
         continue;
       }
+      if (!("changeId" in entry)) continue;
       const creation = creations.get(entry.changeId);
       if (!creation) continue;
       if (entry.event === "created") creation.createdId = entry.id;
@@ -70,6 +78,52 @@ export class Journal {
           : [],
       ),
     );
+  }
+
+  createdFor({
+    projectId,
+    recordId,
+  }: Pick<Change, "projectId" | "recordId">): Set<string> {
+    const about = new Set<string>();
+    const created = new Set<string>();
+    for (const entry of this.#lines.entries) {
+      if (entry.event === "change" && entry.table === this.#table) {
+        const isAbout =
+          entry.side === "nocodb"
+            ? entry.projectId === projectId
+            : isSameId(entry.recordId, recordId);
+        if (entry.action === "create" && isAbout) about.add(entry.id);
+      }
+      if (entry.event === "created" && about.has(entry.changeId))
+        created.add(String(entry.id));
+    }
+    return created;
+  }
+
+  changesFor({ id, choice }: StoredChoice): ChoiceChange[] {
+    const { entries } = this.#lines;
+    const start = entries.findIndex(
+      (entry) => entry.event === "chosen" && entry.id === id,
+    );
+    const changes = new Map<string, ChoiceChange>();
+    for (const entry of entries.slice(start)) {
+      if (entry.event === "change" && isAboutChoice(entry, choice))
+        changes.set(entry.id, { change: entry, written: "maybe" });
+      if (entry.event !== "result" && entry.event !== "created") continue;
+      const known = changes.get(entry.changeId);
+      if (!known) continue;
+      if (entry.event === "result") known.written = entry.written;
+      else if (entry.runId === known.change.runId) known.written = "yes";
+    }
+    return [...changes.values()];
+  }
+
+  countChangesFor(stored: StoredChoice): ChangeCount {
+    const written = this.changesFor(stored).map((one) => one.written);
+    return {
+      made: written.filter((one) => one === "yes").length,
+      unclear: written.filter((one) => one === "maybe").length,
+    };
   }
 
   countChangesOf(run: string): ChangeCount {
@@ -185,10 +239,16 @@ export class JournaledWrite {
   }
 }
 
-function isClosing(
-  entry: Exclude<JournalEntry, ChangeEntry>,
-  { change }: OpenCreation,
+function isAboutChoice(
+  { projectId, recordId }: ChangeEntry,
+  { project, record }: Choice,
 ): boolean {
+  return project
+    ? projectId === project.id
+    : isSameId(recordId, record?.id ?? null);
+}
+
+function isClosing(entry: AboutChange, { change }: OpenCreation): boolean {
   if (entry.event === "settled") return true;
   if (entry.event !== "result") return false;
   if (entry.written === "no") return true;

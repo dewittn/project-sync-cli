@@ -145,6 +145,6 @@ test("after a refusal it does not say to look for the project", async () => {
   const { output } = await checkWithFaults({
     ignoredFields: ["title"],
   });
-  expect(output).toContain("Nothing was written.");
+  expect(output).toContain("This was not written.");
   expect(output).not.toContain("Look in Things");
 });

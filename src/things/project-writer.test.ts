@@ -119,7 +119,7 @@ test("one refused write leaves the other two set and is the one failure", async 
       );
     expect(results.map(({ ok }) => ok)).toEqual([true, false, true]);
     expect(messageOf(results[1]!)).toMatch(
-      /"Write the lighthouse field guide".*no tag titled "On Hold".*Nothing was written\./,
+      /"Write the lighthouse field guide".*no tag titled "On Hold".*This was not written\./,
     );
     expect(results[1]).toMatchObject({
       failure: { written: "no", id: RENAMED, details: { project: RENAMED } },
@@ -208,7 +208,9 @@ test("a note that changed since the read is not overwritten", async () => {
     const project = await projectOf(fake, EXACT);
     await fake.things.writeNote(project, "Typed by hand.");
     const result = await fake.things.writeNote(project, "From the sync.");
-    expect(messageOf(result)).toMatch(/has changed since.*Nothing was written/);
+    expect(messageOf(result)).toMatch(
+      /has changed since.*This was not written/,
+    );
     expect((await projectOf(fake, EXACT)).notes).toBe("Typed by hand.");
     expect(await changesIn(fake)).toHaveLength(1);
   });
@@ -467,7 +469,7 @@ test("a read that answers with another project stops the write", async () => {
       "New.",
     );
     expect(messageOf(result)).toMatch(
-      /returned the project b when asked for a\. Nothing was written/,
+      /returned the project b when asked for a\. This was not written/,
     );
   } finally {
     await things.close();

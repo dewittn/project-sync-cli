@@ -51,7 +51,14 @@ export type NewThingsProject = {
 };
 
 export type Resolution =
-  "link" | "create" | "set-status" | "keep" | "text" | "ignore" | "defer";
+  | "link"
+  | "create"
+  | "set-status"
+  | "keep"
+  | "text"
+  | "retry"
+  | "ignore"
+  | "defer";
 
 export type ProjectState =
   "open" | "completed" | "canceled" | "repeating" | "trashed";

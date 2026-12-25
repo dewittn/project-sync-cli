@@ -1,6 +1,7 @@
 import { describeError } from "../failure.ts";
 import type { HomeFile } from "../home/files.ts";
 import type { Home } from "../home/home.ts";
+import type { Mode } from "../session.ts";
 
 const LOG_FILE: HomeFile = "prjsync.log";
 
@@ -9,11 +10,13 @@ type Level = "error" | "warning";
 export class Report {
   readonly #command: string;
   readonly #isVerbose: boolean;
+  readonly #mode: Mode;
   readonly #home: Home | undefined;
 
-  constructor(command: string, isVerbose: boolean, home?: Home) {
+  constructor(command: string, isVerbose: boolean, mode: Mode, home?: Home) {
     this.#command = command;
     this.#isVerbose = isVerbose;
+    this.#mode = mode;
     this.#home = home;
   }
 
@@ -40,9 +43,16 @@ export class Report {
 
   async fail(error: unknown): Promise<void> {
     const { message, details } = describeError(error);
-    process.stderr.write(`Error: ${message}\n`);
+    this.notice(this.#describe(message));
     if (this.#home) return this.#log("error", message, details);
+    if (this.#mode.isAgent) return;
     process.stderr.write("There is no usable home folder to log this in.\n");
+  }
+
+  #describe(message: string): string {
+    const { isAgent, format } = this.#mode;
+    if (format === "json") return JSON.stringify({ error: message });
+    return `Error: ${isAgent ? message.replace(/\s+/g, " ") : message}`;
   }
 
   async #log(level: Level, message: string, details: object): Promise<void> {

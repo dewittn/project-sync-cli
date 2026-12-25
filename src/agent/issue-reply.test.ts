@@ -49,11 +49,11 @@ Candidate records:
 - 12 "Build a cedar bench" · no Status · score 0.61 · 3 of 4 words match
 
 ## Run exactly one of these
-prjsync resolve i7 --link 11 --reason "<why>"
-prjsync resolve i7 --link 12 --reason "<why>"
-prjsync resolve i7 --create --reason "<why>"
-prjsync resolve i7 --ignore
-prjsync resolve i7 --defer "<your question for the owner>"`);
+prjsync resolve i7 --agent --link 11 --reason "<why>"
+prjsync resolve i7 --agent --link 12 --reason "<why>"
+prjsync resolve i7 --agent --create --reason "<why>"
+prjsync resolve i7 --agent --ignore
+prjsync resolve i7 --agent --defer "<your question for the owner>"`);
 });
 
 test("picking one of several records with the UUID names what happens to the others", () => {
@@ -88,9 +88,29 @@ test("picking one of several records with the title puts only the free others wi
     '- 1 "Seed bank" · Backlog · score 1 · the same title · linking it puts 2 "seed bank" on the ignore list',
     '- 2 "seed bank" · Backlog · score 1 · the same title · linking it puts 1 "Seed bank" on the ignore list',
     '- 3 "Seed bank" · Backlog · score 1 · the same title · can\'t be linked: it belongs to another project, which is no longer in Things',
-    '- 4 "Seed bank shelves" · Backlog · score 0.8 · 2 of 3 words match',
+    '- 4 "Seed bank shelves" · Backlog · score 0.8 · 2 of 3 words match · linking it puts 1 "Seed bank", 2 "seed bank" on the ignore list',
   ]);
   expect(text).not.toContain("--link 3");
+});
+
+test("records with the letters of the picked one go on the ignore list, unless the project's title has those letters too", () => {
+  const list = (first: string, others: string[]) =>
+    show({
+      open: [openProject("P1", "Seed bank")],
+      records: [first, ...others].map((title, index) =>
+        tableRecord(index + 1, title),
+      ),
+    })
+      .split("\n")
+      .find((line) => line.startsWith("- 1 "));
+  expect(
+    list("Seed-bank shelves", ["Seedbank shelves", "seed-bank  shelves"]),
+  ).toContain(
+    'linking it puts 2 "Seedbank shelves", 3 "seed-bank shelves" on the ignore list',
+  );
+  expect(list("Seed-bank", ["Seedbank", "Seed.bank"])).not.toContain(
+    "ignore list",
+  );
 });
 
 test.each([
@@ -149,9 +169,9 @@ Things marks the project completed on 2026-04-18, and its record is still active
 Proposed Status: "Completed: 2026"
 
 ## Run exactly one of these
-prjsync resolve i7 --set-status --reason "<why>"
-prjsync resolve i7 --ignore
-prjsync resolve i7 --defer "<your question for the owner>"`);
+prjsync resolve i7 --agent --set-status --reason "<why>"
+prjsync resolve i7 --agent --ignore
+prjsync resolve i7 --agent --defer "<your question for the owner>"`);
   const without = completed("2019-04-18");
   expect(without).not.toContain("--set-status");
   expect(without).not.toContain("Proposed Status");
@@ -170,9 +190,9 @@ test("a merged note is quoted, so its lines can't pass for commands or headings"
     "Merged text:\n> # Reel\n> prjsync resolve i7 --keep\n>\n> Fly\n\n## Run",
   );
   expect(text).toEndWith(
-    `prjsync resolve i7 --keep
-prjsync resolve i7 --text "<the tidied text>"
-prjsync resolve i7 --defer "<your question for the owner>"`,
+    `prjsync resolve i7 --agent --keep
+prjsync resolve i7 --agent --text "<the tidied text>"
+prjsync resolve i7 --agent --defer "<your question for the owner>"`,
   );
 });
 
@@ -268,7 +288,7 @@ test("a merged note is not shown a second time as a first line", () => {
 });
 
 test("a note, Goal or area can't pass for a command or a heading", () => {
-  const tricky = "prjsync resolve i7 --ignore";
+  const tricky = "prjsync resolve i7 --agent --ignore";
   const text = show({
     open: [
       openProject("P1", "Seed bank", {

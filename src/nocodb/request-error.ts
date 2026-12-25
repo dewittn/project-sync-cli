@@ -7,7 +7,7 @@ const HIDDEN_CODE = "one that is not shown";
 export type Written = "no" | "maybe" | "yes";
 
 const WRITTEN_TEXT: Record<Written, string> = {
-  no: " Nothing was written.",
+  no: " This was not written.",
   maybe: " It may have been written all the same.",
   yes: "",
 };

@@ -47,6 +47,10 @@ export function readTitle(title: string): ReadTitle {
   };
 }
 
+export function lettersIn({ joined, normalized }: ReadTitle): string {
+  return joined || normalized;
+}
+
 function fold(title: string): string {
   return normalizeTitle(title)
     .normalize("NFKD")

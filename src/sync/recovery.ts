@@ -143,7 +143,8 @@ function recoverRecord(
   const { change, createdId } = creation;
   const projectId = change.projectId!;
   const [carrier, ...others] = findCarriers(tools, projectId);
-  if (carrier && !others.length && createdId === undefined)
+  const isOurs = carrier && isAsSent(carrier, change.new);
+  if (isOurs && !others.length && createdId === undefined)
     recovery.found.push({
       creation,
       id: carrier[tools.primaryKey] as RecordId,
@@ -152,6 +153,17 @@ function recoverRecord(
   if (carrier || !row || uuidOf(row, tools.fields))
     return void recovery.settled.push(change.id);
   planLink(tools, creation, projectId, row, recovery);
+}
+
+function isAsSent(
+  row: Record<string, unknown>,
+  sent: Record<string, unknown>,
+): boolean {
+  const sorted = (value: unknown) =>
+    cleanText(textOf(value)).split(",").toSorted().join(",");
+  return Object.entries(sent).every(
+    ([field, value]) => sorted(row[field]) === sorted(value),
+  );
 }
 
 function planLink(

@@ -4,7 +4,7 @@ import type { AnyProject, Holder } from "./plan.ts";
 import type { SyncRecord } from "./records.ts";
 import { compareTitles, type Similarity } from "./similarity.ts";
 import { cleanText } from "./texts.ts";
-import { type ReadTitle, readTitle } from "./titles.ts";
+import { lettersIn, type ReadTitle, readTitle } from "./titles.ts";
 
 export type TitledRecord = { record: SyncRecord; title: string };
 
@@ -117,8 +117,7 @@ export class Pairs {
   }
 
   #lettersOf(title: string): string {
-    const { joined, normalized } = this.#readOnce(title);
-    return joined || normalized;
+    return lettersIn(this.#readOnce(title));
   }
 
   #readOnce(title: string): ReadTitle {

@@ -1,0 +1,65 @@
+import { decide, type Decided } from "./decisions.ts";
+import type { PlanningInput } from "./input.ts";
+import { resolveMapping } from "./mapping.ts";
+import type { Candidate, ProjectRef, RecordId, RecordRef } from "./plan.ts";
+import { readRecords } from "./records.ts";
+import { normalizeTitle } from "./texts.ts";
+import { lettersIn, readTitle } from "./titles.ts";
+
+export function planChosenPair(
+  input: PlanningInput,
+  projectId: string,
+  recordId: RecordId | null,
+): Decided | undefined {
+  const fields = resolveMapping(input.table, input.fieldMappings);
+  const project = input.things.open.find(({ id }) => id === projectId);
+  if (!project) return undefined;
+  if (recordId === null)
+    return decide(project, { decision: "create" }, fields, []);
+  const record = readRecords(input, fields).find(
+    ({ ref }) => String(ref.id) === String(recordId),
+  );
+  if (!record) return undefined;
+  const match = { decision: "link", record } as const;
+  const linked = decide(project, match, fields, input.lastSynced);
+  return record.isClosed ? onlyLinked(linked) : linked;
+}
+
+function onlyLinked({ decision }: Decided): Decided {
+  const { recordChanges } = decision;
+  return {
+    decision: {
+      ...decision,
+      recordChanges: recordChanges.filter(({ property }) => property === "id"),
+      note: null,
+      tags: null,
+      texts: null,
+    },
+    issues: [],
+  };
+}
+
+export function findPassedOver(
+  input: PlanningInput,
+  { record, clears }: Candidate,
+  { title }: ProjectRef,
+): RecordRef[] {
+  const fields = resolveMapping(input.table, input.fieldMappings);
+  const others = new Set([record, ...clears].map(({ id }) => id));
+  const titles = new Set([title, record.title].map(normalizeTitle));
+  titles.delete("");
+  const letters = lettersOf(record.title);
+  const areTheirOwn = letters !== "" && letters !== lettersOf(title);
+  return readRecords(input, fields)
+    .filter(({ ref, projectId }) => !projectId && !others.has(ref.id))
+    .map(({ ref }) => ref)
+    .filter(
+      (one) =>
+        titles.has(normalizeTitle(one.title)) ||
+        (areTheirOwn && lettersOf(one.title) === letters),
+    );
+}
+
+function lettersOf(title: string): string {
+  return lettersIn(readTitle(title));
+}

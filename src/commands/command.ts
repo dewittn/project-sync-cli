@@ -7,9 +7,19 @@ export type OptionValues = Record<
   string | boolean | (string | boolean)[] | undefined
 >;
 
+export type GivenArguments = {
+  positionals: string[];
+  problem: string | null;
+};
+
 export type Command = {
   summary: string;
   help: string;
   options: Options;
-  run: (session: Session, values: OptionValues) => Promise<void>;
+  readsOwnArguments?: true;
+  run: (
+    session: Session,
+    values: OptionValues,
+    given: GivenArguments,
+  ) => Promise<void>;
 };

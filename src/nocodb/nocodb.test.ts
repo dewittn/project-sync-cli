@@ -196,7 +196,7 @@ test("an error keeps what helps to find the cause", async () => {
     fieldsNamed: ["Area"],
   });
   expect(error.message).toEndWith(
-    '(HTTP 422, error code: ERR_INVALID_VALUE_FOR_FIELD, about "Area"). Nothing was written.',
+    '(HTTP 422, error code: ERR_INVALID_VALUE_FOR_FIELD, about "Area"). This was not written.',
   );
 });
 
@@ -351,7 +351,7 @@ async function openWith(answers: Partial<Record<string, Step>>) {
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
 test.each<[string, Partial<Record<string, Step>>, string, string]>([
-  ["a refusal", { POST: json({}, 400) }, "no", "Nothing was written"],
+  ["a refusal", { POST: json({}, 400) }, "no", "This was not written"],
   [
     "a server error",
     { POST: json({}, 500) },
@@ -466,7 +466,7 @@ test("a write with a field that the table lacks was not written", async () => {
     const error = await work().catch((reason: unknown) => reason);
     expect(error).toBeInstanceOf(Failure);
     expect((error as Failure).details).toMatchObject({ written: "no" });
-    expect((error as Failure).message).toEndWith("Nothing was written.");
+    expect((error as Failure).message).toEndWith("This was not written.");
   }
 });
 

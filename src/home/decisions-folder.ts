@@ -1,5 +1,14 @@
-import { readFile, stat, writeFile } from "node:fs/promises";
-import { isAbsolute, join, sep } from "node:path";
+import {
+  access,
+  constants,
+  open,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, isAbsolute, join, sep } from "node:path";
 import { errorCode, Failure } from "../failure.ts";
 import { IS_RELEASE } from "../release.ts";
 import { defaultFolder } from "./home.ts";
@@ -35,6 +44,46 @@ export class DecisionsFolder {
     } catch (error) {
       if (errorCode(error) === "ENOENT") return undefined;
       throw cannotBeUsed(file, error);
+    }
+  }
+
+  async checkWritable(): Promise<void> {
+    const file = await resolveForThisBuild(this.file);
+    try {
+      await access(file, constants.W_OK);
+      await access(dirname(file), constants.W_OK);
+    } catch (error) {
+      throw cannotBeUsed(file, error);
+    }
+  }
+
+  async edit(change: (text: string) => string): Promise<string> {
+    const file = await resolveForThisBuild(this.file);
+    const unfinished = `${file}.prjsync-unfinished`;
+    try {
+      const before = await readFile(file);
+      const old = before.toString("utf8");
+      const text = change(old);
+      if (text === old) return old;
+      await rm(unfinished, { force: true });
+      const { mode } = await stat(file);
+      const handle = await open(unfinished, "wx", mode);
+      try {
+        await handle.chmod(mode);
+        await handle.writeFile(text);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      if (!before.equals(await readFile(file)))
+        throw new Failure(
+          `${file} was edited at the same moment, so prjsync left it alone. Run the command again.`,
+        );
+      await rename(unfinished, file);
+      return text;
+    } catch (error) {
+      await rm(unfinished, { force: true }).catch(() => {});
+      throw error instanceof Failure ? error : cannotBeUsed(file, error);
     }
   }
 

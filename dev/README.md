@@ -12,13 +12,15 @@ The commands use `--no-env-file` because Bun otherwise loads a `.env` file from 
 | `bun run test:mirror`  | The local NocoDB, running. Runs the client's and the sync's tests on tables of their own, which they delete afterwards.              |
 | `bun run test:rebuild` | OrbStack, the export and the definitions file. Takes about 80 seconds and rebuilds the local NocoDB twice, which changes its tokens. |
 
-Only one process at a time may use the local NocoDB for tests.
+Only one test command at a time may use the local NocoDB. `test:rebuild` deletes it, so nothing else may run then.
 
 The files that `test:mirror` names in `package.json` are written once and run at both levels. `openTestNocoDb` in `nocodb/test-nocodb.ts` gives them a table on the fake NocoDB, or on the local one when `PRJSYNC_TEST_NOCODB` is `mirror`. When the two disagree, correct `nocodb/fake-nocodb.ts`.
 
 `sync/test-sync.ts` gives the tests of the sync a `World`: a table, a fake Things in the same process, and records in memory. `killAt` freezes a run for good at any write or record, as a kill would. `sync/every-change.ts` holds projects that need every kind of change, `sync/generated-world.ts` makes worlds from a seed, and `sync/undo.ts` puts everything back from the journal.
 
-`withTestCli` in `cli/test-cli.ts` runs `prjsync` from a copy of the source in a scratch folder, so its default home folder is a scratch folder too.
+`syncAsAgent`, `resolve` and `report` of a `World` run the agent's commands on it, and `replies` holds what they answered. `sync/every-issue.ts` makes a world with every kind of issue, and `sync/agent-session.ts` reads the commands from a reply and fills them in.
+
+`withTestCli` in `cli/test-cli.ts` runs `prjsync` from a copy of the source in a scratch folder, so its default home folder is a scratch folder too. `withSyncCli` in `cli/sync-cli.ts` adds a table, a config and a decisions file.
 
 ## Local NocoDB
 

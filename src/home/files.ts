@@ -3,6 +3,7 @@ export const HOME_FILES = [
   "prjsync.log",
   "runs.jsonl",
   "issues.jsonl",
+  "issue-ids.jsonl",
   "journal.jsonl",
   "merges.jsonl",
   "synced-texts.jsonl",

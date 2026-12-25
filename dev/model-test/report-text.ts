@@ -51,7 +51,7 @@ export function describeOwn(answer: Answer, asked: AskedCase): string {
 }
 
 export function describeProject({ view }: AskedCase): string {
-  const { title, area, note } = view.project;
+  const { title, area, note } = view.project!;
   return [
     `"${title}"`,
     ...(area ? [`area ${area}`] : []),

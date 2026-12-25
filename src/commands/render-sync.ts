@@ -1,31 +1,22 @@
-import type {
-  Change,
-  Counts,
-  DeferredIssue,
-  SyncIssue,
-  SyncResult,
+import {
+  type Change,
+  type DeferredIssue,
+  describeCounts,
+  type SyncIssue,
+  type SyncResult,
 } from "../sync/result.ts";
 import type { GoneProjectEntry, PlanReport } from "../planning/plan.ts";
 import { pairOf } from "../sync/merges.ts";
 import type { LastRun } from "../sync/run-records.ts";
 import { isMerge } from "../sync/tasks.ts";
 
-const COUNT_NAMES: [keyof Counts, string][] = [
-  ["updated", "updated"],
-  ["linked", "linked to a record"],
-  ["recordsCreated", "added to NocoDB"],
-  ["projectsCreated", "added to Things"],
-  ["finished", "finished from an earlier sync"],
-  ["failed", "failed"],
-  ["unchanged", "unchanged"],
-];
 const MAX_SHOWN = 100;
 
 export function renderSync(result: SyncResult, isVerbose = false): string {
   const { isDryRun, counts, changes, issues, deferred } = result;
   const { alsoChanged, report, unknownDecisions } = result;
   const lines = [
-    `${isDryRun ? "Dry run, nothing was changed" : "Sync finished"}. Projects: ${renderCounts(counts)}`,
+    `${isDryRun ? "Dry run, nothing was changed" : "Sync finished"}. Projects: ${describeCounts(counts)}`,
   ];
   lines.push(...renderAttention(report, isVerbose));
   if (unknownDecisions.length)
@@ -119,7 +110,7 @@ export function renderLastRun(last: LastRun | undefined): string[] {
     return [
       ...lines,
       `It stopped:      ${oneLine(stoppedBecause)}`,
-      ...renderFailures(last.issues),
+      ...renderFailures(last.failures),
     ];
   if (finishedAt === null || !counts)
     return [
@@ -128,7 +119,7 @@ export function renderLastRun(last: LastRun | undefined): string[] {
     ];
   return [
     ...lines,
-    `Projects:        ${renderCounts(counts)}`,
+    `Projects:        ${describeCounts(counts)}`,
     ...renderIssues(last.issues, last.deferred),
   ];
 }
@@ -139,13 +130,6 @@ function renderScope({ onlyProject, syncsStatus }: LastRun): string {
     ...(syncsStatus ? [] : ["without the status sync"]),
   ];
   return limits.length ? ` (${limits.join(", ")})` : "";
-}
-
-function renderCounts(counts: Counts): string {
-  const shown = COUNT_NAMES.filter(([name]) => counts[name] > 0).map(
-    ([name, label]) => `${counts[name]} ${label}`,
-  );
-  return shown.join(", ") || "none";
 }
 
 function renderChanges(changes: Change[]): string[] {

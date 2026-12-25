@@ -20,8 +20,7 @@ export type WriteOutcome = {
   held?: string;
 };
 
-const NOTHING_WRITTEN = "Nothing was written.";
-const IS_WRITTEN = "It was written all the same.";
+const NOT_WRITTEN = "This was not written.";
 
 export class RecordWriter {
   readonly #table: Table;
@@ -178,12 +177,12 @@ function saidWritten(error: Failure): Written | undefined {
 
 function describe(written: Written): string {
   return written === "no"
-    ? NOTHING_WRITTEN
+    ? NOT_WRITTEN
     : "It may have been written all the same.";
 }
 
 function refused(problem: string): WriteOutcome {
-  return { written: "no", problem: `${problem} ${NOTHING_WRITTEN}` };
+  return { written: "no", problem: `${problem} ${NOT_WRITTEN}` };
 }
 
 function toValues(changes: FieldChange[]): FieldValues {
@@ -209,7 +208,7 @@ function compare(
   const names = wrong.map(({ field }) => `"${field}"`).join(", ");
   return {
     written: "yes",
-    problem: `Record ${id} reads back with a different ${names}. ${IS_WRITTEN}`,
+    problem: `NocoDB confirmed the change, but record ${id} reads back with a different ${names}.`,
     id,
   };
 }

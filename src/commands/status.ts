@@ -2,6 +2,7 @@ import { RunRecords } from "../sync/run-records.ts";
 import type { Command } from "./command.ts";
 import { describeConnection, describeSettings } from "./describe.ts";
 import { renderLastRun } from "./render-sync.ts";
+import { sendReply } from "./send-reply.ts";
 
 export const statusCommand: Command = {
   summary: "Show the settings and the last sync",
@@ -18,6 +19,6 @@ export const statusCommand: Command = {
       ...renderLastRun(records.lastRun()),
     ];
     if (detailed) lines.push(...(await describeConnection(session, settings)));
-    session.report.result(lines.join("\n"));
+    sendReply(session, settings, { message: lines.join("\n") });
   },
 };

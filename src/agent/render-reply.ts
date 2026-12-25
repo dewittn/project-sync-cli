@@ -1,37 +1,76 @@
 import { inQuotes, splitLines } from "./one-line.ts";
-import type { CandidateView, IssueView, RecordView } from "./issue-view.ts";
+import type {
+  CandidateView,
+  IssueView,
+  ProjectView,
+  RecordView,
+} from "./issue-view.ts";
+import type { ReportView } from "./report-view.ts";
 
 export type ReplyFormat = "markdown" | "json";
-export type Reply = { rules: string; issue?: IssueView };
+export type Reply = {
+  message?: string;
+  notes?: string[];
+  rules?: string;
+  reminder?: string;
+  issue?: IssueView;
+  report?: ReportView;
+};
 
-export function renderReply(
-  { rules, issue }: Reply,
-  format: ReplyFormat,
-): string {
-  if (format === "json") return JSON.stringify({ rules: rules.trim(), issue });
-  return [rules.trim(), ...(issue ? [renderIssue(issue)] : [])].join("\n\n");
+export function renderReply(reply: Reply, format: ReplyFormat): string {
+  const { message, notes = [], issue, report } = reply;
+  const rules = reply.rules?.trim();
+  const reminder = reply.reminder?.trim();
+  if (format === "json")
+    return JSON.stringify({
+      message,
+      notes: notes.length ? notes : undefined,
+      rules,
+      reminder,
+      issue,
+      report,
+    });
+  return [
+    [message, ...notes.map((note) => `- ${note}`)].filter(Boolean).join("\n"),
+    rules,
+    reminder,
+    issue && renderIssue(issue),
+    report && renderReport(report),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+export function renderReport({ title, facts, sections, end }: ReportView) {
+  return [
+    [`# ${title}`, ...facts].join("\n"),
+    ...sections.map(({ heading, items }) =>
+      [
+        `## ${heading}`,
+        ...items.flatMap(({ text, details = [] }) => [
+          `- ${text}`,
+          ...details.map((detail) => `  - ${detail}`),
+        ]),
+      ].join("\n"),
+    ),
+    ...(end ? [end] : []),
+  ].join("\n\n");
 }
 
 export function renderIssue(view: IssueView): string {
   const { id, position, total, kind, project, why, commands } = view;
-  const { otherProjects, candidates, record, proposedStatus, mergedText } =
-    view;
+  const { otherProjects, possibleProjects, candidates, record } = view;
+  const { proposedStatus, mergedText } = view;
   return [
     `## Issue ${id} (${position} of ${total}): ${kind}`,
-    `Things project: ${project.title ? inQuotes(project.title) : "(no title)"}`,
-    ...(project.area ? [`Area: ${plain(project.area)}`] : []),
-    ...(project.note ? [`Note: ${inQuotes(project.note)}`] : []),
+    ...(project ? describeProject(project) : []),
     ...(record
       ? [`Record: ${describeRecord(record)}`, ...describeGoal(record)]
       : []),
     why,
     ...(proposedStatus ? [`Proposed Status: ${inQuotes(proposedStatus)}`] : []),
-    ...(otherProjects
-      ? [
-          "Other open projects:",
-          ...otherProjects.map((title) => `- ${inQuotes(title)}`),
-        ]
-      : []),
+    ...listProjects("Other open projects:", otherProjects),
+    ...listProjects("Possible projects:", possibleProjects),
     ...(candidates
       ? ["Candidate records:", ...candidates.flatMap(describeCandidate)]
       : []),
@@ -40,6 +79,19 @@ export function renderIssue(view: IssueView): string {
     "## Run exactly one of these",
     ...commands,
   ].join("\n");
+}
+
+function describeProject({ title, area, note }: ProjectView): string[] {
+  return [
+    `Things project: ${title ? inQuotes(title) : "(no title)"}`,
+    ...(area ? [`Area: ${plain(area)}`] : []),
+    ...(note ? [`Note: ${inQuotes(note)}`] : []),
+  ];
+}
+
+function listProjects(label: string, titles: string[] = []): string[] {
+  if (!titles.length) return [];
+  return [label, ...titles.map((title) => `- ${inQuotes(title)}`)];
 }
 
 function describeCandidate(candidate: CandidateView): string[] {

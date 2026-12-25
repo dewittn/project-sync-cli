@@ -1,3 +1,16 @@
+import {
+  answerChoice,
+  answerSync,
+  startAnswer,
+} from "../../src/agent/answer.ts";
+import { CHOICE_OPTIONS } from "../../src/agent/check-choice.ts";
+import {
+  type Reply,
+  renderReply,
+  type ReplyFormat,
+} from "../../src/agent/render-reply.ts";
+import { buildReport } from "../../src/agent/report-view.ts";
+import { readArguments } from "../../src/commands/arguments.ts";
 import { NocoDb } from "../../src/nocodb/nocodb.ts";
 import { Table, type TableRecord } from "../../src/nocodb/table.ts";
 import { Token } from "../../src/nocodb/token.ts";
@@ -6,11 +19,15 @@ import {
   DEFAULT_MAX_NEW_THINGS_PROJECTS,
   DEFAULT_SIMILARITY_THRESHOLD,
 } from "../../src/settings/settings.ts";
+import type { Chooser } from "../../src/sync/choices.ts";
+import { editDecisions } from "../../src/sync/decisions-edit.ts";
 import {
+  type Decisions,
   EMPTY_DECISIONS_FILE,
   parseDecisions,
 } from "../../src/sync/decisions.ts";
-import { planSync, runSync, type SyncParts } from "../../src/sync/engine.ts";
+import { planSync, runSync } from "../../src/sync/engine.ts";
+import type { SyncParts } from "../../src/sync/pass.ts";
 import type { JournalEntry } from "../../src/sync/journal.ts";
 import type { SyncResult } from "../../src/sync/result.ts";
 import { RunRecords, type RunScope } from "../../src/sync/run-records.ts";
@@ -55,6 +72,8 @@ const WITH_EVERY_FIELD = project("Every", "Restring a zither", {
   trashed: true,
 });
 
+const DECISIONS = "decisions.md";
+const POINT_AFTER_THE_CHOICE = 4;
 const WHOLE: RunScope = { onlyProject: null, syncsStatus: true };
 
 type WorldOptions = {
@@ -75,8 +94,12 @@ export class World {
   readonly files: SavedFiles = new Map();
   readonly fieldMappings: FieldMappings;
   readonly maxNewThingsProjects: number;
-  decisions: string;
+  format: ReplyFormat = "markdown";
+  readonly replies: Reply[] = [];
+  #decisions = "";
   interfere: Gate = async () => {};
+  now = () => new Date();
+  breakShowing = false;
 
   private constructor(
     nocodb: TestNocoDb,
@@ -95,25 +118,22 @@ export class World {
     const { projects, things, faults } = options;
     const nocodb = await openTestNocoDb(options.records ?? [], SYNC_FIELDS);
     const memory = openMemoryThings((data) => {
-      if (projects)
-        data.items = [
-          ...data.items.filter(({ type }) => type !== "project"),
-          WITH_EVERY_FIELD,
-          ...structuredClone(projects),
-        ];
-      const known = data.items.map(({ attributes }) => attributes.title);
-      data.items.push(
-        ...STATUSES.filter((status) => !known.includes(status)).map(
-          (title, index) => ({
-            type: "tag",
-            id: `TagExtra${index + 1}`.padEnd(22, "x"),
-            attributes: { title },
-          }),
-        ),
-      );
+      fillThings(data, projects);
       things?.(data);
     }, faults);
     return new World(nocodb, memory, options);
+  }
+
+  get decisions(): string {
+    return this.#decisions;
+  }
+
+  set decisions(added: string) {
+    this.#decisions = `${EMPTY_DECISIONS_FILE}\n${added}`;
+  }
+
+  setDecisions(text: string): void {
+    this.#decisions = text;
   }
 
   async parts(kill = new KillSwitch()): Promise<SyncParts> {
@@ -126,11 +146,20 @@ export class World {
     return {
       things: this.things.source(kill),
       table: await Table.open(new NocoDb(address, new Token(token)), tableId),
-      records: await RunRecords.open(memoryHome(this.files, kill), tableId),
-      decisions: parseDecisions(
-        `${EMPTY_DECISIONS_FILE}\n${this.decisions}`,
-        "decisions.md",
+      records: await RunRecords.open(
+        memoryHome(this.files, kill),
+        tableId,
+        () => this.now(),
       ),
+      decisions: this.readDecisions(),
+      editDecisions: async (lines) => {
+        const text = editDecisions(this.#decisions, lines, DECISIONS);
+        if (text === this.#decisions) return this.readDecisions();
+        await kill.pass("before a change of the decisions file");
+        this.#decisions = text;
+        await kill.pass("after a change of the decisions file");
+        return this.readDecisions();
+      },
       fieldMappings: this.fieldMappings,
       limits: {
         similarityThreshold: DEFAULT_SIMILARITY_THRESHOLD,
@@ -144,6 +173,78 @@ export class World {
     const run = await parts.records.startRun({ ...WHOLE, ...scope });
     return runSync(parts, { ...WHOLE, ...scope }, run);
   }
+
+  readDecisions(): Decisions {
+    return parseDecisions(this.#decisions, DECISIONS);
+  }
+
+  async syncAsAgent({ kill, ...scope }: SyncOptions = {}): Promise<string> {
+    const parts = await this.parts(kill);
+    const run = await parts.records.startRun({ ...WHOLE, ...scope });
+    await answerSync(parts, { ...WHOLE, ...scope }, run, {
+      readDecisions: async () => this.readDecisions(),
+      show: this.#show,
+    });
+    return renderReply(this.replies.at(-1)!, this.format);
+  }
+
+  async resolve(
+    args: string[],
+    { kill, by = "agent" }: { kill?: KillSwitch; by?: Chooser } = {},
+  ): Promise<string> {
+    const parts = await this.parts(kill);
+    const run = await startAnswer(parts.records);
+    const { positionals, problem, values } = readArguments(args, {
+      ...CHOICE_OPTIONS,
+      agent: { type: "boolean" },
+    });
+    const [issueId] = positionals;
+    const token = new Token(this.nocodb.token);
+    const isSecret = (text: string) => token.hasPieceIn(text, 8);
+    await answerChoice(
+      parts,
+      run,
+      { issueId, by, values, problem, isSecret },
+      this.#show,
+    );
+    return renderReply(this.replies.at(-1)!, this.format);
+  }
+
+  async report(): Promise<string> {
+    const { records } = await this.parts();
+    return renderReply({ report: buildReport(records) }, this.format);
+  }
+
+  async killAfterChoosing(
+    args: string[],
+    by: Chooser = "agent",
+  ): Promise<void> {
+    const kill = new KillSwitch(POINT_AFTER_THE_CHOICE);
+    await Promise.race([this.resolve(args, { kill, by }), kill.killed.promise]);
+    const { event } = this.journal().at(-1)!;
+    if (event !== "chosen") throw new Error(`The last entry is ${event}.`);
+  }
+
+  async killAtRequest(
+    when: "before" | "after",
+    wanted: string,
+    args: string[],
+  ): Promise<void> {
+    const { interfere } = this;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.interfere = async (stage, { method }) => {
+      if (stage !== when || method !== wanted) return undefined;
+      resolve();
+      return new Promise(() => {});
+    };
+    await Promise.race([this.resolve(args), promise]);
+    this.interfere = interfere;
+  }
+
+  readonly #show = (reply: Reply) => {
+    if (this.breakShowing) throw new Error("Not printed.");
+    this.replies.push(reply);
+  };
 
   async plan(scope: Partial<RunScope> = {}): Promise<SyncResult> {
     return planSync(await this.parts(), { ...WHOLE, ...scope });
@@ -210,6 +311,28 @@ export class World {
     );
     if (!response.ok) throw new Error(await response.text());
   }
+}
+
+export function fillThings(
+  data: FakeThingsData,
+  projects?: ThingsItem[],
+): void {
+  if (projects)
+    data.items = [
+      ...data.items.filter(({ type }) => type !== "project"),
+      WITH_EVERY_FIELD,
+      ...structuredClone(projects),
+    ];
+  const known = data.items.map(({ attributes }) => attributes.title);
+  data.items.push(
+    ...STATUSES.filter((status) => !known.includes(status)).map(
+      (title, index) => ({
+        type: "tag",
+        id: `TagExtra${index + 1}`.padEnd(22, "x"),
+        attributes: { title },
+      }),
+    ),
+  );
 }
 
 export async function withWorld(

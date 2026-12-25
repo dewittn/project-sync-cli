@@ -7,6 +7,12 @@ export type Decisions = {
   reviewedMerges: Set<string>;
 };
 
+export type SectionName =
+  | "ignored projects"
+  | "ignored records"
+  | "deferred issues"
+  | "reviewed merges";
+
 type Item = { id: string; note: string };
 type Section = {
   isId: (id: string) => boolean;
@@ -25,7 +31,7 @@ const COMMENT = ">";
 const NOT_UTF8 = /[\0\uFFFD]/;
 const DIVIDER = "|";
 
-const SECTIONS: Record<string, Section> = {
+const SECTIONS: Record<SectionName, Section> = {
   "ignored projects": {
     isId: (id) => PROJECT_ID.test(id),
     expected: "the UUID of a Things project",
@@ -54,7 +60,8 @@ export const EMPTY_DECISIONS_FILE = `# Decisions for prjsync
 > prjsync reads this file at every sync. Write one item per line, as in
 > \`- <id> | <note>\`. The keys of issues and merges are in the output of
 > \`prjsync sync\` and \`prjsync status\`. A line that starts with \`>\`, like
-> this one, is for people only.
+> this one, is for people only. prjsync adds and removes lines of its own here,
+> and leaves every other line as it is.
 
 ## Ignored projects
 
@@ -78,7 +85,7 @@ export function parseDecisions(text: string, file: string): Decisions {
       new Failure(
         `Line ${index + 1} of ${file} cannot be used: ${problem}. Correct it and run the command again.`,
       );
-    const content = line.replace(/^\uFEFF/, "").trim();
+    const content = toContent(line);
     if (NOT_UTF8.test(content))
       throw stop("the file is not saved as UTF-8 text");
     if (content === "" || content.startsWith(COMMENT)) continue;
@@ -99,8 +106,38 @@ export function parseDecisions(text: string, file: string): Decisions {
   return decisions;
 }
 
-function toName(heading: string): string {
-  return heading.toLowerCase().replace(/\s+/g, " ").replace(/:$/, "");
+export function readLine(
+  line: string,
+):
+  | { kind: "section"; section: SectionName }
+  | { kind: "item"; id: string }
+  | { kind: "other" } {
+  const content = toContent(line);
+  const [, , heading = ""] = HEADING.exec(content) ?? [];
+  if (isSection(heading)) return { kind: "section", section: toName(heading) };
+  const item = readItem(content);
+  return item ? { kind: "item", id: item.id } : { kind: "other" };
+}
+
+function toContent(line: string): string {
+  return line.replace(/^\uFEFF/, "").trim();
+}
+
+function readItem(content: string): Item | undefined {
+  const [, text] = BULLET.exec(content) ?? [];
+  if (text === undefined) return undefined;
+  const [first = "", ...rest] = text.split(DIVIDER);
+  return {
+    id: first.trim().replace(/^`(.*)`$/, "$1"),
+    note: rest.join(DIVIDER).trim(),
+  };
+}
+
+function toName(heading: string): SectionName {
+  return heading
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/:$/, "") as SectionName;
 }
 
 function isSection(heading: string): boolean {
@@ -111,7 +148,7 @@ function findSection(
   heading: string,
   stop: (problem: string) => Failure,
 ): Section {
-  if (isSection(heading)) return SECTIONS[toName(heading)]!;
+  if (isSection(heading)) return SECTIONS[toName(heading)];
   throw stop(
     `there is no section "${heading}". The sections are ${Object.keys(SECTIONS).join(", ")}`,
   );
@@ -123,11 +160,9 @@ function addItem(
   content: string,
   stop: (problem: string) => Failure,
 ): void {
-  const [, text] = BULLET.exec(content) ?? [];
-  if (text === undefined) throw stop('an item must start with "- "');
-  const [first = "", ...rest] = text.split(DIVIDER);
-  const id = first.trim().replace(/^`(.*)`$/, "$1");
-  const note = rest.join(DIVIDER).trim();
+  const item = readItem(content);
+  if (!item) throw stop('an item must start with "- "');
+  const { id, note } = item;
   if (!isId(id))
     throw stop(
       `it must start with ${expected}, and a note goes after "${DIVIDER}"`,

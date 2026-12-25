@@ -1,3 +1,4 @@
+import type { StoredChoice, ChoiceEnd } from "./choices.ts";
 import type { Written } from "../nocodb/request-error.ts";
 import type {
   Issue,
@@ -58,6 +59,7 @@ export type Counts = {
   failed: number;
 };
 
+export type FinishedChoice = StoredChoice & { end: ChoiceEnd };
 export type AlsoChanged = { projectId: string; items: string[] };
 
 export type SyncResult = {
@@ -65,6 +67,7 @@ export type SyncResult = {
   startedAt: string;
   finishedAt: string;
   isDryRun: boolean;
+  finishedChoices: FinishedChoice[];
   onlyProject: string | null;
   syncsStatus: boolean;
   counts: Counts;
@@ -76,21 +79,43 @@ export type SyncResult = {
   unknownDecisions: string[];
 };
 
+const COUNT_NAMES: [keyof Counts, string][] = [
+  ["updated", "updated"],
+  ["linked", "linked to a record"],
+  ["recordsCreated", "added to NocoDB"],
+  ["projectsCreated", "added to Things"],
+  ["finished", "finished from an earlier sync"],
+  ["failed", "failed"],
+  ["unchanged", "unchanged"],
+];
+
+export function describeCounts(counts: Counts): string {
+  const shown = COUNT_NAMES.filter(([name]) => counts[name] > 0).map(
+    ([name, label]) => `${counts[name]} ${label}`,
+  );
+  return shown.join(", ") || "none";
+}
+
 export function failedWriteIssue(
   about: Pick<
     WriteFailedIssue,
     "project" | "record" | "why" | "written" | "notTried"
   >,
 ): WriteFailedIssue {
-  const { project, record } = about;
-  const subject = project ? project.id : `record-${record?.id}`;
   return {
     kind: "write_failed",
-    key: `write_failed:${subject}`,
+    key: failureKey(about),
     ...about,
     candidates: [],
     allowed: ["retry", "defer"],
   };
+}
+
+export function failureKey({
+  project,
+  record,
+}: Pick<WriteFailedIssue, "project" | "record">): string {
+  return `write_failed:${project ? project.id : `record-${record?.id}`}`;
 }
 
 export function unclearCreationIssue(

@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import {
   chmod,
-  mkdir,
   readdir,
   readFile,
   rm,
@@ -9,102 +8,20 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import {
-  type TestCli,
-  withTestCli,
-  writeConfig,
-} from "../../dev/cli/test-cli.ts";
-import {
-  openTestNocoDb,
-  type TestNocoDb,
-  unusedAddress,
-} from "../../dev/nocodb/test-nocodb.ts";
-import { FIELD_MAPPINGS } from "../../dev/planning/planning-data.ts";
-import { listedRecords, SCENARIOS } from "../../dev/scenarios/scenarios.ts";
-import type { FakeThingsData } from "../../dev/things/fake-data.ts";
+import { withSyncCli } from "../../dev/cli/sync-cli.ts";
+import { unusedAddress } from "../../dev/nocodb/test-nocodb.ts";
+import { SCENARIOS } from "../../dev/scenarios/scenarios.ts";
 import { DECISIONS_FILE } from "../home/decisions-folder.ts";
 
 const EXACT = SCENARIOS[0]!.things[0]!.id;
 const RECORD_FILES = [
+  "issue-ids.jsonl",
   "issues.jsonl",
   "journal.jsonl",
   "merges.jsonl",
   "runs.jsonl",
   "synced-texts.jsonl",
 ];
-
-type SyncCli = TestCli & {
-  nocodb: TestNocoDb;
-  decisions: string;
-  thingsFile: string;
-  projects: () => Promise<FakeThingsData["items"]>;
-  rows: () => Promise<Record<string, unknown>[]>;
-  written: () => number;
-  start: (
-    args?: string[],
-    stderr?: "ignore" | "pipe",
-  ) => ReturnType<typeof Bun.spawn>;
-};
-
-async function withSyncCli(
-  work: (cli: SyncCli) => Promise<void>,
-  overrides: object = {},
-): Promise<void> {
-  const nocodb = await openTestNocoDb(listedRecords());
-  try {
-    await withTestCli(async (cli) => {
-      const { testHome, checkout, source, userHome, dir } = cli;
-      const folder = join(testHome, "decisions");
-      await writeConfig(testHome, {
-        nocodbUrl: nocodb.address,
-        nocodbToken: nocodb.token,
-        tableId: nocodb.tableId,
-        fieldMappings: FIELD_MAPPINGS,
-      });
-      await mkdir(folder);
-      const made = await cli.run(["config", "--decisions-folder", folder]);
-      expect(made).toMatchObject({ exitCode: 0, stderr: "" });
-      if (Object.keys(overrides).length) {
-        const file = join(testHome, "config.json");
-        const saved = JSON.parse(await readFile(file, "utf8")) as object;
-        await writeFile(file, JSON.stringify({ ...saved, ...overrides }));
-      }
-      const thingsFile = join(checkout, "dev-data/fake-things.json");
-      await work({
-        ...cli,
-        nocodb,
-        decisions: join(folder, DECISIONS_FILE),
-        thingsFile,
-        projects: async () => {
-          const data = (await Bun.file(thingsFile).json()) as FakeThingsData;
-          return data.items.filter(({ type }) => type === "project");
-        },
-        rows: async () => {
-          const response = await fetch(
-            `${nocodb.address}/api/v2/tables/${nocodb.tableId}/records?limit=100`,
-            { headers: { "xc-token": nocodb.token }, proxy: false },
-          );
-          const { list } = (await response.json()) as {
-            list: Record<string, unknown>[];
-          };
-          return list;
-        },
-        written: () =>
-          nocodb.seen.filter(({ method }) => method !== "GET").length,
-        start: (args = [], stderr = "ignore") =>
-          Bun.spawn([...source, "sync", ...args], {
-            env: { PATH: process.env.PATH, HOME: userHome },
-            cwd: dir,
-            stdin: "ignore",
-            stdout: "ignore",
-            stderr,
-          }),
-      });
-    });
-  } finally {
-    await nocodb.close();
-  }
-}
 
 async function filesIn(folder: string): Promise<Record<string, string>> {
   const names = await readdir(folder, { recursive: true });
@@ -347,7 +264,7 @@ test.concurrent(
         expect({ exitCode, stdout }).toEqual({ exitCode: 1, stdout: "" });
         expect(stderr).toMatch(/^Error: NocoDB could not be read, [^\n]+\n$/);
       },
-      { nocodbUrl },
+      { overrides: { nocodbUrl } },
     );
     await withSyncCli(async ({ run, thingsFile, written }) => {
       await writeFile(thingsFile, "{ broken");
@@ -401,7 +318,7 @@ test.concurrent(
         }
         expect(written()).toBe(0);
       },
-      { decisionsFolder: undefined },
+      { overrides: { decisionsFolder: undefined } },
     );
   },
   30_000,
@@ -443,7 +360,7 @@ test.concurrent(
         expect((await run(["map", "--auto"])).exitCode).toBe(0);
         expect(await run(["sync"])).toMatchObject({ exitCode: 0, stderr: "" });
       },
-      { fieldMappings: {} },
+      { overrides: { fieldMappings: {} } },
     );
   },
   30_000,

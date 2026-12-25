@@ -1,5 +1,6 @@
-import type { Issue, RecordId, Resolution } from "../planning/plan.ts";
-
+import type { RecordId, Resolution } from "../planning/plan.ts";
+import type { Chooser } from "../sync/choices.ts";
+import type { SyncIssue } from "../sync/result.ts";
 import { PLACEHOLDERS } from "./required-text.ts";
 
 export type OfferedCommand = {
@@ -14,15 +15,23 @@ const ARGUMENTS: Record<Exclude<Resolution, "link">, string> = {
   "set-status": `--set-status ${REASON}`,
   keep: "--keep",
   text: `--text "${PLACEHOLDERS.text}"`,
+  retry: "--retry",
   ignore: "--ignore",
   defer: `--defer "${PLACEHOLDERS.question}"`,
 };
 
+const WITH_REASON: Resolution[] = ["link", "create", "set-status"];
+
+export function needsReason(resolution: Resolution): boolean {
+  return WITH_REASON.includes(resolution);
+}
+
 export function offerCommands(
   issueId: string,
-  { allowed, candidates }: Issue,
+  { allowed, candidates }: Pick<SyncIssue, "allowed" | "candidates">,
+  by: Chooser = "agent",
 ): OfferedCommand[] {
-  const start = `prjsync resolve ${issueId}`;
+  const start = `prjsync resolve ${issueId}${by === "agent" ? " --agent" : ""}`;
   return allowed.flatMap((resolution): OfferedCommand[] => {
     if (resolution !== "link")
       return [{ resolution, text: `${start} ${ARGUMENTS[resolution]}` }];

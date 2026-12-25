@@ -1,9 +1,14 @@
 const MAX_LENGTH = 120;
 const LINE_BREAK = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/;
-const GAPS = /[\s\p{Cc}]+/gu;
+const GAPS = /[\s\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu;
+const CONTROLS = /[^\P{Cc}\n\t]|[\u202a-\u202e\u2066-\u2069]/gu;
 
 export function toOneLine(text: string): string {
   return text.replace(GAPS, " ").trim();
+}
+
+export function toPlainLines(text: string): string {
+  return splitLines(text).join("\n").replace(CONTROLS, "");
 }
 
 export function splitLines(text: string): string[] {

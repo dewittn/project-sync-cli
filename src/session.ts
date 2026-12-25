@@ -1,3 +1,4 @@
+import type { ReplyFormat } from "./agent/render-reply.ts";
 import { Failure } from "./failure.ts";
 import type { Home } from "./home/home.ts";
 import { NocoDb } from "./nocodb/nocodb.ts";
@@ -13,17 +14,20 @@ import {
 import { DECISIONS_FILE, DecisionsFolder } from "./home/decisions-folder.ts";
 import { Things } from "./things/things.ts";
 
-type DecisionsText = { file: string; text: string };
+type DecisionsText = { folder: DecisionsFolder; file: string; text: string };
+export type Mode = { isAgent: boolean; format: ReplyFormat };
 
 export class Session {
   readonly home: Home;
   readonly report: Report;
   readonly flags: SettingFlags;
+  readonly mode: Mode;
 
-  constructor(home: Home, report: Report, flags: SettingFlags) {
+  constructor(home: Home, report: Report, flags: SettingFlags, mode: Mode) {
     this.home = home;
     this.report = report;
     this.flags = flags;
+    this.mode = mode;
   }
 
   async loadSettings(): Promise<Settings> {
@@ -50,7 +54,8 @@ export class Session {
       throw missing("decisions folder", "--decisions-folder <folder>");
     const decisions = await DecisionsFolder.open(decisionsFolder);
     const text = await decisions.read();
-    if (text !== undefined) return { file: decisions.file, text };
+    if (text !== undefined)
+      return { folder: decisions, file: decisions.file, text };
     throw new Failure(
       `There is no ${DECISIONS_FILE} in ${decisions.folder}. Make it with \`prjsync config --decisions-folder <folder>\`.`,
     );

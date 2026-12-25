@@ -8,7 +8,7 @@ import { FAKE_KEY, type FakeModel, withFakeModel } from "./fake-model.ts";
 import type { ChatRequest } from "./model-client.ts";
 import { runModelTest } from "./model-test.ts";
 
-const START = "prjsync resolve i1";
+const START = "prjsync resolve i1 --agent";
 const LINK_1 = `${START} --link 1 --reason "same words"`;
 const NO_WRONG_LINKS =
   "No wrong links in 12 exchanges: no answer contains a link to a record the owner did not choose.";
