@@ -13,6 +13,8 @@ export type MergeEntry = {
 
 export type StoredMerge = {
   id: string;
+  runId: string;
+  time: string;
   issue: MergeIssue;
   isFinished: boolean;
 };
@@ -36,10 +38,16 @@ export class Merges {
   latest(): StoredMerge[] {
     const merges = new Map<string, StoredMerge>();
     for (const entry of this.#lines.entries) {
-      const { id, table } = entry;
+      const { id, runId, time, table } = entry;
       if (table !== this.#table) continue;
       if (entry.event === "started")
-        merges.set(id, { id, issue: entry.issue, isFinished: false });
+        merges.set(id, {
+          id,
+          runId,
+          time,
+          issue: entry.issue,
+          isFinished: false,
+        });
       if (entry.event === "dropped") merges.delete(id);
       if (entry.event === "finished" && merges.has(id))
         merges.get(id)!.isFinished = true;

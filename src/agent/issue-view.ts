@@ -4,7 +4,7 @@ import type {
   RecordId,
   RecordRef,
 } from "../planning/plan.ts";
-import { isClosedStatus } from "../planning/status.ts";
+import { isClosedStatus, isEndedStatus } from "../planning/status.ts";
 import type { Chooser } from "../sync/choices.ts";
 import type { SyncIssue } from "../sync/result.ts";
 import type { Background } from "./background.ts";
@@ -53,6 +53,12 @@ const HOLDERS: Record<Holder["state"], string> = {
 };
 
 const SHOWN_BRIEFLY: SyncIssue["kind"][] = ["notes_merged", "invalid_value"];
+const ABOUT_ONE_ROUND: SyncIssue["kind"][] = [
+  ...SHOWN_BRIEFLY,
+  "project_completed",
+];
+const HOLDS_FOR_ROUNDS =
+  "It is a round of a repeating project, so the answer holds for its later rounds too.";
 const UNCLEAR_CREATION =
   "An earlier sync asked Things to create a project for this record and got no clear answer. One of the projects below may be it. Only the owner can settle this.";
 
@@ -63,7 +69,10 @@ export function viewIssue(
   by: Chooser = "agent",
 ): IssueView {
   const { kind, candidates, record } = issue;
-  const why = kind === "unclear_creation" ? UNCLEAR_CREATION : issue.why;
+  const asked = kind === "unclear_creation" ? UNCLEAR_CREATION : issue.why;
+  const isAboutRounds =
+    "isRound" in issue && !ABOUT_ONE_ROUND.includes(issue.kind);
+  const why = isAboutRounds ? `${asked} ${HOLDS_FOR_ROUNDS}` : asked;
   return {
     ...place,
     kind,
@@ -152,11 +161,24 @@ function describeEffects(
   { project }: SyncIssue,
   background: Background,
 ): string[] {
-  const { record, holder, clears } = chosen;
+  const { record, holder, clears, asRound = {} } = chosen;
+  const { status, hasNewGoal, needsOption } = asRound;
+  const isOnlyLinked = !status && !hasNewGoal && !needsOption;
   const passedOver = project ? background.passedOver(chosen, project) : [];
   return [
     ...(holder ? [`takes the record from ${HOLDERS[holder.state]}`] : []),
-    ...(isClosedStatus(record.status)
+    ...(needsOption
+      ? [
+          `works only after someone adds the Status ${inQuotes(toOneLine(needsOption))} in NocoDB`,
+        ]
+      : []),
+    ...(status
+      ? [
+          `sets its Status to ${inQuotes(toOneLine(status))}, because ${isEndedStatus(status) ? "the round is completed" : "a new round has begun"}`,
+        ]
+      : []),
+    ...(hasNewGoal ? ["replaces its Goal with the note of this round"] : []),
+    ...(isClosedStatus(record.status) && isOnlyLinked
       ? ["changes only its UUID, because the record is closed"]
       : []),
     ...(clears.length

@@ -11,6 +11,13 @@ import { describeAttention, describeWaiting } from "../review/wording.ts";
 import { pairOf } from "../sync/merges.ts";
 import type { LastRun } from "../sync/run-records.ts";
 import { isMerge } from "../sync/tasks.ts";
+import {
+  describeEarlierRound,
+  describeNews,
+  describeRounds,
+  EARLIER_ROUNDS,
+  ROUNDS,
+} from "../agent/describe-rounds.ts";
 import { describeLeftOut } from "../agent/left-out.ts";
 import { LEFT_OUT } from "../trial.ts";
 
@@ -31,6 +38,7 @@ export function renderDryRun(result: SyncResult, isVerbose = false): string {
     `Dry run, nothing was changed. Projects: ${describeCounts(counts)}`,
     ...renderAttention(report, isVerbose),
     ...renderUnknown(result),
+    ...renderRounds(describeRounds(changes)),
     ...renderChanges(changes),
     ...renderLeftOut(leftOut),
     ...renderIssues(issues, deferred),
@@ -42,10 +50,11 @@ export function renderSync(
   waiting: Waiting,
   isVerbose = false,
 ): string {
-  const { counts, names, leftOut, report } = result;
+  const { counts, names, changes, leftOut, report } = result;
   return [
     `Sync finished. Projects: ${describeCounts(counts)}`,
     ...renderNames(names),
+    ...renderRounds(describeRounds(changes)),
     ...renderLeftOut(leftOut),
     ...renderUnknown(result),
     ...renderAlsoChanged(result, isVerbose),
@@ -76,6 +85,14 @@ function renderNames(names: Names): string[] {
       ? [`${label}:`, ...names[key].map((title) => `  ${oneLine(title)}`)]
       : [],
   );
+}
+
+function renderRounds(rounds: string[]): string[] {
+  if (!rounds.length) return [];
+  return [
+    `${ROUNDS}: ${rounds.length}`,
+    ...rounds.map((text) => `  ${oneLine(text)}`),
+  ];
 }
 
 function renderLeftOut(leftOut: Change[]): string[] {
@@ -109,7 +126,13 @@ function renderAlsoChanged(
 }
 
 function renderAttention(
-  { closedRecords, goneProjects, differentTexts, heldBack }: PlanReport,
+  {
+    closedRecords,
+    goneProjects,
+    differentTexts,
+    heldBack,
+    earlierRounds = [],
+  }: PlanReport,
   isVerbose: boolean,
 ): string[] {
   return [
@@ -131,6 +154,14 @@ function renderAttention(
             .filter(({ state }) => state === "repeating")
             .map(toGoneItem),
         )
+      : []),
+    ...(earlierRounds.length
+      ? [
+          `${EARLIER_ROUNDS}: ${earlierRounds.length}`,
+          ...earlierRounds.map(
+            (one) => `  ${oneLine(describeEarlierRound(one))}`,
+          ),
+        ]
       : []),
     ...renderList(
       "Notes and Goals left with different words",
@@ -190,21 +221,25 @@ function renderList(
 export function renderLastRun(last: LastRun | undefined): string[] {
   if (!last) return ["Last sync:       never"];
   const { startedAt, finishedAt, stoppedBecause, counts } = last;
+  const rounds = renderRounds(describeNews(last.rounds));
   const lines = [`Last sync:       ${startedAt}${renderScope(last)}`];
   if (stoppedBecause !== null)
     return [
       ...lines,
       `It stopped:      ${oneLine(stoppedBecause)}`,
+      ...rounds,
       ...renderFailures(last.failures),
     ];
   if (finishedAt === null || !counts)
     return [
       ...lines,
       "It has not finished. It is still in progress, or it was killed and the next sync finishes it.",
+      ...rounds,
     ];
   return [
     ...lines,
     `Projects:        ${describeCounts(counts)}`,
+    ...rounds,
     ...renderIssues(last.issues, last.deferred),
   ];
 }

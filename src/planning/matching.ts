@@ -1,16 +1,26 @@
-import type { OpenProject } from "../things/projects.ts";
+import type { ClosedProject, OpenProject } from "../things/projects.ts";
 import type { PlanningInput } from "./input.ts";
 import { compareIds } from "./order.ts";
 import type { Pairs, TitledRecord } from "./pairs.ts";
 import type { Candidate, Holder, ProjectRef, RecordRef } from "./plan.ts";
 import type { SyncRecord } from "./records.ts";
+import type { Round } from "./rounds.ts";
 import { cleanText } from "./texts.ts";
 
 type UnsureKind = "unmatched_project" | "ambiguous_match" | "uuid_conflict";
 
+type Foresee = (
+  project: Round,
+  record: SyncRecord,
+) => Pick<Candidate, "asRound">;
+
+export type ClosedRoundMatch =
+  | Extract<Match, { decision: "issue" }>
+  | { decision: "update" | "link"; record: SyncRecord };
+
 export type Match =
   | { decision: "update" | "link" | "leave alone"; record: SyncRecord }
-  | { decision: "create" | "ignored" | "untitled" }
+  | { decision: "create" | "ignored" | "untitled" | "earlier round" }
   | {
       decision: "issue";
       kind: UnsureKind;
@@ -19,44 +29,87 @@ export type Match =
       otherProjects: ProjectRef[];
     };
 
+type UnsureMatch = Extract<Match, { decision: "issue" }>;
+
 const MAX_CANDIDATES = 5;
 const STATES_THAT_KEEP: Holder["state"][] = ["open", "repeating"];
 
 export class Matcher {
   readonly #pairs: Pairs;
   readonly #ignored: Set<string>;
+  readonly #ignoredRecords: Set<string>;
   readonly #threshold: number;
+  readonly #foresee: Foresee;
 
   constructor(
     pairs: Pairs,
     { ignored, limits }: Pick<PlanningInput, "ignored" | "limits">,
+    foresee: Foresee,
   ) {
+    this.#foresee = foresee;
+    this.#ignoredRecords = new Set(ignored.records.map(String));
     this.#pairs = pairs;
     this.#ignored = new Set(ignored.projects);
     this.#threshold = limits.similarityThreshold;
   }
 
   match(project: OpenProject): Match {
-    const carriers = this.#pairs.carriersOf(project);
-    const carriedBeside = ({ id }: RecordRef) =>
-      carriers.map(({ ref }) => ref).filter((ref) => ref.id !== id);
-    const [own, ...others] = carriers;
-    if (own && others.length)
-      return raise(
-        "ambiguous_match",
-        `${others.length + 1} records carry this project's UUID.`,
-        this.#rank(
-          project,
-          this.#pairs.titled.filter(
-            ({ record }) => record.projectId === project.id,
-          ),
-        ).map((one) => ({ ...one, clears: carriedBeside(one.record) })),
-      );
-    if (own)
-      return { decision: own.isClosed ? "leave alone" : "update", record: own };
+    if (this.#pairs.isEarlierRound(project))
+      return { decision: "earlier round" };
+    const [own, ...others] = this.#pairs.carriersOf(project);
+    if (own && others.length) return this.#raiseSeveralCarriers(project);
+    if (own) {
+      const isLeft = own.isClosed && own.projectId === project.id;
+      return { decision: isLeft ? "leave alone" : "update", record: own };
+    }
     if (this.#ignored.has(project.id)) return { decision: "ignored" };
     if (!cleanText(project.title)) return { decision: "untitled" };
     return this.#matchByTitle(project);
+  }
+
+  matchClosedRound(project: ClosedProject): ClosedRoundMatch | undefined {
+    const [own, ...others] = this.#pairs.carriersOf(project);
+    if (own && others.length) return this.#raiseSeveralCarriers(project);
+    if (own)
+      return this.#isIgnored(own)
+        ? undefined
+        : { decision: "update", record: own };
+    if (!cleanText(project.title) || this.#pairs.hasRivals(project))
+      return undefined;
+    const sameTitle = this.#pairs.withTitle(project.title);
+    const [first, ...more] = sameTitle;
+    if (first && this.#pairs.isLinked(first.record, project))
+      return { decision: "link", record: first.record };
+    const isAnyFree = sameTitle.some(
+      ({ record }) => !record.projectId && !this.#isIgnored(record),
+    );
+    if (!more.length || !isAnyFree) return undefined;
+    return raise(
+      "ambiguous_match",
+      describeCrowd(1, sameTitle.length, true),
+      this.#rank(project, sameTitle),
+    );
+  }
+
+  #isIgnored({ ref }: SyncRecord): boolean {
+    return this.#ignoredRecords.has(String(ref.id));
+  }
+
+  #raiseSeveralCarriers(project: OpenProject): UnsureMatch {
+    const carriers = this.#pairs.carriersOf(project);
+    const carriedBeside = ({ id }: RecordRef) =>
+      carriers.map(({ ref }) => ref).filter((ref) => ref.id !== id);
+    const whose = this.#pairs.isRound(project)
+      ? "the UUID of a round of this repeating project"
+      : "this project's UUID";
+    return raise(
+      "ambiguous_match",
+      `${carriers.length} records carry ${whose}.`,
+      this.#rank(
+        project,
+        this.#pairs.titled.filter(({ record }) => carriers.includes(record)),
+      ).map((one) => ({ ...one, clears: carriedBeside(one.record) })),
+    );
   }
 
   #matchByTitle(project: OpenProject): Match {
@@ -120,10 +173,12 @@ export class Matcher {
     records: TitledRecord[],
     kind?: UnsureKind,
   ): Candidate[] {
+    const carriers = this.#pairs.carriersOf(project);
     return records
       .map(({ record, title }) => {
-        const holder =
-          record.projectId === project.id ? null : this.#pairs.holderOf(record);
+        const holder = carriers.includes(record)
+          ? null
+          : this.#pairs.holderOf(record);
         return {
           record: { ...record.ref, title },
           ...this.#pairs.compare(project.title, title),
@@ -131,6 +186,9 @@ export class Matcher {
           canLink:
             !holder || (kind === "uuid_conflict" && !keepsItsRecord(holder)),
           clears: [],
+          ...(this.#pairs.isRound(project)
+            ? this.#foresee(project, record)
+            : {}),
         };
       })
       .toSorted(
@@ -149,7 +207,7 @@ function raise(
   why: string,
   candidates: Candidate[],
   otherProjects: ProjectRef[] = [],
-): Match {
+): UnsureMatch {
   return { decision: "issue", kind, why, candidates, otherProjects };
 }
 

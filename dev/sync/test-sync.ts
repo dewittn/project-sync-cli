@@ -17,6 +17,7 @@ import { Token } from "../../src/nocodb/token.ts";
 import type { FieldMappings } from "../../src/settings/config.ts";
 import {
   DEFAULT_MAX_NEW_THINGS_PROJECTS,
+  DEFAULT_NEW_ROUND_STATUS,
   DEFAULT_SIMILARITY_THRESHOLD,
 } from "../../src/settings/settings.ts";
 import type { Chooser } from "../../src/sync/choices.ts";
@@ -105,6 +106,7 @@ export class World {
   #decisions = "";
   interfere: Gate = async () => {};
   now = () => new Date();
+  newRoundStatus = DEFAULT_NEW_ROUND_STATUS;
   breakShowing = false;
 
   private constructor(
@@ -180,6 +182,7 @@ export class World {
         similarityThreshold: DEFAULT_SIMILARITY_THRESHOLD,
         maxNewThingsProjects: this.maxNewThingsProjects,
       },
+      newRoundStatus: this.newRoundStatus,
     };
   }
 

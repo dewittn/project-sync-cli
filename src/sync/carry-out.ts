@@ -71,7 +71,8 @@ export async function carryOut(
         describeFailure(problem, performed, write, journal.file),
       );
     if (written !== "no") isAnythingWritten = true;
-    if (write.sent && written !== "no") outcome.changes.push(write.sent);
+    if (write.sent && written !== "no")
+      outcome.changes.push(asConfirmed(write.sent, written));
     noteNewItem(step, progress, id, write);
     for (const side of sideWritten(step))
       if (texts && held !== undefined) {
@@ -120,6 +121,12 @@ export async function carryOut(
       if (id) await journal.settle(id, run.stamp);
   }
   return outcome;
+}
+
+function asConfirmed(change: Change, written: Written): Change {
+  return change.round && written === "maybe"
+    ? { ...change, isUnconfirmed: true }
+    : change;
 }
 
 function agreedTexts({ leftOut }: Task, texts: Texts): Texts {

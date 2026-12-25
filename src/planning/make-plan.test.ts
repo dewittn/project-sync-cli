@@ -15,6 +15,7 @@ import {
   type ExpectedResult,
   listedProjects,
   listedRecords,
+  ROUND_SCENARIOS,
   SCENARIOS,
 } from "../../dev/scenarios/scenarios.ts";
 import { makePlan } from "./make-plan.ts";
@@ -34,6 +35,10 @@ function resultsOf({ projects, newThingsProjects }: Plan): ExpectedResult[] {
     ...projects.map(({ decision }) => RESULT_OF[decision]!),
     ...newThingsProjects.map(() => "create project" as const),
   ];
+}
+
+function countChanges({ projects }: Plan): number {
+  return projects.flatMap(({ recordChanges }) => recordChanges).length;
 }
 
 function expectSettled(plan: Plan): void {
@@ -60,6 +65,26 @@ test.each(SCENARIOS.map((scenario) => [scenario.name, scenario] as const))(
     if (expected !== "raise an issue")
       expect(plan.issues.map(({ kind }) => String(kind))).toEqual(alsoRaises);
     expectSettled(makePlan(applyPlan(input, plan)));
+  },
+);
+
+test.each(
+  ROUND_SCENARIOS.map((scenario) => [scenario.name, scenario] as const),
+)(
+  "%p: the round gets its expected result and Status, and nothing the second time",
+  (_, { things, records, expected, alsoRaises = [], status }) => {
+    const input = planningInput({
+      ...toThingsProjects(things),
+      records: toTableRecords(records),
+    });
+    const plan = makePlan(input);
+    const after = applyPlan(input, plan);
+    expect(after.records.map(({ Status }) => Status)).toEqual([status]);
+    const results = resultsOf(plan);
+    if (expected === "leave alone") expect(countChanges(plan)).toBe(0);
+    else expect(results).toContain(expected);
+    expect(plan.issues.map(({ kind }) => String(kind))).toEqual(alsoRaises);
+    expectSettled(makePlan(after));
   },
 );
 

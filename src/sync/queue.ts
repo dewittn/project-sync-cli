@@ -1,4 +1,4 @@
-import { findPassedOver } from "../planning/choice.ts";
+import { findPassedOver, sameProjectIn } from "../planning/choice.ts";
 import type { Candidate, RecordId, RecordRef } from "../planning/plan.ts";
 import { isClosedStatus } from "../planning/status.ts";
 import { cleanText, isSameText } from "../planning/texts.ts";
@@ -74,6 +74,7 @@ export async function examine(
   );
   const issues = listIssues(
     parts,
+    prepared,
     existsIn(snapshot, parts.table),
     [...raised, ...findStillFailed(parts, prepared, raised, failures)],
     false,
@@ -113,7 +114,8 @@ export async function readQueue(
       : undefined;
     const isOnlyForOwner =
       retry?.length === 0 || (by === "agent" && choices.hasFailed(id));
-    const offered = narrow(issue, prepared, isOnlyForOwner);
+    const narrowed = narrow(issue, prepared, isOnlyForOwner);
+    const offered = by === "agent" ? withoutIgnoring(narrowed) : narrowed;
     const facts = await describeFacts(offered, prepared, retry);
     queued.push({ id, issue: offered, question, facts });
   }
@@ -139,6 +141,19 @@ export function carriersOf({ tools }: Prepared, projectId: string): RecordId[] {
   const { snapshot, fields, primaryKey } = tools;
   return snapshot.records
     .filter((row) => cleanText(textOf(row[fields.id.title])) === projectId)
+    .map((row) => row[primaryKey] as RecordId);
+}
+
+export function carriersOfRounds(
+  { tools, input }: Prepared,
+  projectId: string,
+): RecordId[] {
+  const { snapshot, fields, primaryKey } = tools;
+  const isSameProject = sameProjectIn(input);
+  return snapshot.records
+    .filter((row) =>
+      isSameProject(cleanText(textOf(row[fields.id.title])), projectId),
+    )
     .map((row) => row[primaryKey] as RecordId);
 }
 
@@ -211,6 +226,11 @@ function narrow(
   return { ...current, allowed: ["defer"] };
 }
 
+function withoutIgnoring(issue: SyncIssue): SyncIssue {
+  if (issue.kind !== "project_completed" || !issue.isRound) return issue;
+  return { ...issue, allowed: issue.allowed.filter((one) => one !== "ignore") };
+}
+
 function withCurrentText(issue: MergeIssue, prepared: Prepared): MergeIssue {
   const { tools } = prepared;
   const { notes, status } = tools.fields;
@@ -274,12 +294,15 @@ function whatIsAsked(issue: SyncIssue): unknown {
   const { kind, candidates } = issue;
   return {
     kind,
-    candidates: candidates.map(({ record, holder, canLink, clears }) => ({
-      id: record.id,
-      holder,
-      canLink,
-      clears: clears.map(({ id }) => id),
-    })),
+    candidates: candidates.map(
+      ({ record, holder, canLink, clears, asRound }) => ({
+        id: record.id,
+        holder,
+        canLink,
+        clears: clears.map(({ id }) => id),
+        ...(asRound ? { asRound } : {}),
+      }),
+    ),
     ...("otherProjects" in issue ? { others: issue.otherProjects } : {}),
     ...("proposal" in issue ? { proposal: issue.proposal } : {}),
     ...("projects" in issue ? { projects: issue.projects } : {}),

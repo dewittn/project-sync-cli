@@ -1,6 +1,6 @@
 import type { FieldMappings } from "../settings/config.ts";
 import type { ThingsProjects } from "../things/projects.ts";
-import type { RecordId, Texts } from "./plan.ts";
+import type { RecordId, RoundChange, Texts } from "./plan.ts";
 
 export type TableField = { title: string; type: string; options?: string[] };
 
@@ -23,6 +23,15 @@ export type PlanningLimits = {
   maxNewThingsProjects: number;
 };
 
+export type KnownRound = {
+  projectId: string;
+  repeating: string;
+  recordId: RecordId | null;
+  end: "written" | "unclear" | null;
+  endedAt: string | null;
+  move: Pick<RoundChange, "before" | "status"> | null;
+};
+
 export type PlanningInput = {
   things: ThingsProjects;
   table: TableShape;
@@ -32,4 +41,6 @@ export type PlanningInput = {
   recordsInDoubt: RecordId[];
   lastSynced: SyncedTexts[];
   limits: PlanningLimits;
+  newRoundStatus: string;
+  knownRounds?: KnownRound[];
 };

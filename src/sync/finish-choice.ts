@@ -1,3 +1,4 @@
+import { sameProjectIn } from "../planning/choice.ts";
 import { type MappedFields, resolveMapping } from "../planning/mapping.ts";
 import {
   findCleared,
@@ -98,7 +99,15 @@ export async function finishChoice(
     parts,
     choice,
     { ...situation, prepared },
-    { scope, hasBegun: hasBegun(choice, changes, fields) },
+    {
+      scope,
+      hasBegun: hasBegun(
+        choice,
+        changes,
+        fields,
+        sameProjectIn(prepared.input),
+      ),
+    },
   );
   const isCarriedOut = "tasks" in work && work.isCarriedOut;
   if (!isCarriedOut && hasOwnerWritten(parts.decisions, choice))
@@ -156,7 +165,7 @@ async function carryOutChoice(
 }
 
 async function findOutcome(
-  { parts, stored, run, read, earlier }: Began,
+  { parts, stored, run, read, earlier, prepared }: Began,
   { failures }: Carried,
   known: number,
 ): Promise<Pick<ChoiceEnd, "outcome" | "why"> & WrittenParts> {
@@ -175,7 +184,8 @@ async function findOutcome(
   const why = failures.map((failure) => failure.why).join(" ") || null;
   if (failures.length) {
     const isDone =
-      hasLanded(choice, now) && hasBegun(choice, changes, read.fields);
+      hasLanded(choice, now) &&
+      hasBegun(choice, changes, read.fields, sameProjectIn(prepared.input));
     return { outcome: isDone ? "done" : "failed", why, ...sorted };
   }
   return (await isStillOpen(parts, choice))

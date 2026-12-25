@@ -1,6 +1,7 @@
 import type { PlanningInput } from "../../src/planning/input.ts";
 import type { TableRecord } from "../../src/nocodb/table.ts";
 import { generateInput, type Random } from "../planning/generate.ts";
+import { generateRounds } from "../planning/generate-rounds.ts";
 import { STATUSES, tableRecord } from "../planning/planning-data.ts";
 import { openGeneratedWorld } from "../sync/generated-world.ts";
 import type { World } from "../sync/test-sync.ts";
@@ -13,6 +14,8 @@ const TROUBLES: Trouble[] = [
   "a failed write",
   "an unclear creation",
 ];
+const NO_OPTION_YET = "Next up";
+const DAY = "2026-04-02T12:00:00Z";
 const TEXTS = [
   "",
   "Oil the hinges.",
@@ -35,6 +38,29 @@ export async function openWorldWithQuestions(random: Random): Promise<World> {
   await makeTrouble(world, trouble);
   if (trouble !== "a failed write") await world.sync();
   return world;
+}
+
+export async function openWorldWithRoundQuestions(
+  random: Random,
+): Promise<World> {
+  const input = addQuestions(generateRounds(random), random);
+  const world = await openGeneratedWorld(input);
+  if (random() < 0.7) await world.sync();
+  if (random() < 0.4) world.newRoundStatus = NO_OPTION_YET;
+  if (random() < 0.6) await loseAnswers(world, random);
+  await world.sync();
+  return world;
+}
+
+export async function correctAll({ nocodb, things }: World): Promise<void> {
+  const tag = {
+    type: "tag",
+    id: "NextUp",
+    attributes: { title: NO_OPTION_YET },
+  };
+  if (!things.items.some(({ id }) => id === tag.id)) things.items.push(tag);
+  await nocodb.addOption("Area", "Nowhere");
+  await nocodb.addOption("Status", NO_OPTION_YET);
 }
 
 export async function changeSomething(
@@ -131,4 +157,24 @@ async function makeTrouble(world: World, trouble: Trouble): Promise<void> {
   if (trouble === "a failed write") return;
   for (const { id, attributes } of projectsIn(world))
     if (!known.has(id)) attributes.title = `${String(attributes.title)}, mine`;
+}
+
+async function loseAnswers(world: World, random: Random): Promise<void> {
+  for (const { attributes } of projectsIn(world))
+    if (attributes["repeating-id"] && random() < 0.6)
+      Object.assign(
+        attributes,
+        random() < 0.7
+          ? { completed: true, "completion-date": DAY }
+          : { trashed: true },
+      );
+  const status = pick([400, 500], random);
+  world.interfere = async (stage, { method }) =>
+    stage === "before" && method === "PATCH"
+      ? new Response("{}", { status })
+      : undefined;
+  await world.sync();
+  world.interfere = async () => {};
+  for (const { Id } of await world.rows())
+    if (random() < 0.7) await world.patch(Id, { Status: "2) Stones" });
 }

@@ -47,6 +47,7 @@ export function hasBegun(
   }: Choice,
   changes: ChoiceChange[],
   { id, notes }: MappedFields,
+  isSameProject: (one: string, other: string) => boolean,
 ): boolean {
   const sent = changes
     .filter(({ written }) => written !== "no")
@@ -62,7 +63,10 @@ export function hasBegun(
     case "link": {
       const held = cleanText(textOf(before.record?.[id.title]));
       const changed =
-        held === project!.id ? clears.map((one) => one.record) : [record!];
+        held === project!.id ||
+        (clears.length > 0 && isSameProject(held, project!.id))
+          ? clears.map((one) => one.record)
+          : [record!];
       return changed.every((one) => isSent(one.id, id.title));
     }
     case "set-status":

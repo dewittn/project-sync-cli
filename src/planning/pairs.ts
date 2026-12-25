@@ -1,12 +1,16 @@
 import type { OpenProject, ThingsProjects } from "../things/projects.ts";
+import type { IgnoreList } from "./input.ts";
 import { compareText, groupBy } from "./order.ts";
-import type { AnyProject, Holder } from "./plan.ts";
+import type { AnyProject, Holder, ProjectRef } from "./plan.ts";
 import type { SyncRecord } from "./records.ts";
+import { isClosedRound, type Round, type Rounds } from "./rounds.ts";
 import { compareTitles, type Similarity } from "./similarity.ts";
 import { cleanText } from "./texts.ts";
 import { lettersIn, type ReadTitle, readTitle } from "./titles.ts";
 
 export type TitledRecord = { record: SyncRecord; title: string };
+
+type StaysClosed = (project: Round, record: SyncRecord) => boolean;
 
 export class Pairs {
   readonly projects: AnyProject[];
@@ -15,7 +19,9 @@ export class Pairs {
   readonly #byTitle: Map<string, TitledRecord[]>;
   readonly #byLetters: Map<string, TitledRecord[]>;
   readonly #wanting: OpenProject[];
-  readonly #links = new Map<SyncRecord, OpenProject>();
+  readonly #rounds: Rounds;
+  readonly #staysClosed: StaysClosed;
+  readonly #links = new Map<SyncRecord, Round>();
   readonly #linked = new Set<string>();
   readonly #compared = new Map<string, Similarity>();
   readonly #read = new Map<string, ReadTitle>();
@@ -23,17 +29,24 @@ export class Pairs {
   constructor(
     things: ThingsProjects,
     records: SyncRecord[],
-    ignoredProjects: string[],
+    ignored: IgnoreList,
+    rounds: Rounds,
+    staysClosed: StaysClosed,
   ) {
+    this.#rounds = rounds;
+    this.#staysClosed = staysClosed;
     this.projects = listProjects(things);
     this.#carriers = groupBy(
       records.filter(({ projectId }) => projectId !== ""),
-      ({ projectId }) => projectId,
+      ({ projectId }) => rounds.keyOf(projectId),
     );
     const open = new Map(things.open.map((project) => [project.id, project]));
     this.titled = records.map((record) => ({
       record,
-      title: this.#titleAfterRun(record, open.get(record.projectId)),
+      title: this.#titleAfterRun(
+        record,
+        open.get(rounds.currentFor(record.projectId)?.id ?? record.projectId),
+      ),
     }));
     this.#byTitle = groupBy(
       this.titled,
@@ -42,12 +55,24 @@ export class Pairs {
     this.#byLetters = groupBy(this.titled, ({ title }) =>
       this.#lettersOf(title),
     );
-    this.#wanting = things.open.filter(({ id }) => !this.#carriers.has(id));
-    this.#findLinks(new Set(ignoredProjects));
+    this.#wanting = things.open.filter(
+      (project) =>
+        !rounds.isEarlier(project) && !this.carriersOf(project).length,
+    );
+    this.#findLinks(new Set(ignored.projects));
+    this.#linkClosedRounds(new Set(ignored.records.map(String)));
   }
 
-  carriersOf({ id }: OpenProject): SyncRecord[] {
-    return this.#carriers.get(id) ?? [];
+  carriersOf({ id }: ProjectRef): SyncRecord[] {
+    return this.#carriers.get(this.#rounds.keyOf(id)) ?? [];
+  }
+
+  isEarlierRound(project: Round): boolean {
+    return this.#rounds.isEarlier(project);
+  }
+
+  isRound({ id }: ProjectRef): boolean {
+    return this.#rounds.repeatingOf(id) !== undefined;
   }
 
   withTitle(title: string): TitledRecord[] {
@@ -79,25 +104,29 @@ export class Pairs {
     return similarity;
   }
 
-  rivalsOf({ id, title }: OpenProject): OpenProject[] {
+  rivalsOf({ id, title }: ProjectRef): OpenProject[] {
     return this.#wanting.filter(
       (other) => other.id !== id && this.hasSameLetters(title, other.title),
     );
   }
 
-  isLinked(record: SyncRecord, { id }: OpenProject): boolean {
+  isLinked(record: SyncRecord, { id }: ProjectRef): boolean {
     return this.#links.get(record)?.id === id;
   }
 
   holderOf(record: SyncRecord): Holder | null {
-    const projectId = record.projectId || this.#links.get(record)?.id;
-    if (!projectId) return null;
+    const carried = record.projectId || this.#links.get(record)?.id;
+    if (!carried) return null;
+    const projectId = this.#rounds.currentFor(carried)?.id ?? carried;
     const project = this.projects.find(({ id }) => id === projectId);
     return { projectId, state: project?.state ?? "missing" };
   }
 
   hasRecord(projectId: string): boolean {
-    return this.#linked.has(projectId) || this.#carriers.has(projectId);
+    const current = this.#rounds.currentFor(projectId);
+    if (current && current.id !== projectId) return true;
+    const key = this.#rounds.keyOf(projectId);
+    return this.#linked.has(key) || this.#carriers.has(key);
   }
 
   #findLinks(ignored: Set<string>): void {
@@ -110,10 +139,35 @@ export class Pairs {
       if (!title || !project || !match || rivals.length || more.length)
         continue;
       if (ignored.has(project.id)) continue;
-      if (match.record.projectId || match.record.isClosed) continue;
-      this.#links.set(match.record, project);
-      this.#linked.add(project.id);
+      if (match.record.projectId) continue;
+      if (match.record.isClosed && !this.isRound(project)) continue;
+      this.#link(match.record, project);
     }
+  }
+
+  hasRivals({ id, title }: Round): boolean {
+    const others = this.#rounds.currents.filter(
+      (other) => isClosedRound(other) && !this.carriersOf(other).length,
+    );
+    return [...this.#wanting, ...others].some(
+      (other) => other.id !== id && this.hasSameLetters(title, other.title),
+    );
+  }
+
+  #linkClosedRounds(ignored: Set<string>): void {
+    for (const round of this.#rounds.currents) {
+      if (!isClosedRound(round) || this.carriersOf(round).length) continue;
+      if (!cleanText(round.title) || this.hasRivals(round)) continue;
+      const [match, ...more] = this.withTitle(round.title);
+      if (!match || more.length || match.record.projectId) continue;
+      if (ignored.has(String(match.record.ref.id))) continue;
+      this.#link(match.record, round);
+    }
+  }
+
+  #link(record: SyncRecord, project: Round): void {
+    this.#links.set(record, project);
+    this.#linked.add(this.#rounds.keyOf(project.id));
   }
 
   #lettersOf(title: string): string {
@@ -131,7 +185,7 @@ export class Pairs {
   #titleAfterRun(record: SyncRecord, project?: OpenProject): string {
     const isRenamed =
       project &&
-      !record.isClosed &&
+      !this.#staysClosed(project, record) &&
       this.carriersOf(project).length === 1 &&
       cleanText(project.title) !== "";
     return isRenamed ? cleanText(project.title) : record.ref.title;

@@ -1,6 +1,7 @@
 import type { PlanningInput, TableShape } from "../../src/planning/input.ts";
 import {
   DEFAULT_MAX_NEW_THINGS_PROJECTS,
+  DEFAULT_NEW_ROUND_STATUS,
   DEFAULT_SIMILARITY_THRESHOLD,
 } from "../../src/settings/settings.ts";
 import type {
@@ -82,6 +83,7 @@ export function planningInput({
     fieldMappings: FIELD_MAPPINGS,
     lastSynced: [],
     recordsInDoubt: [],
+    newRoundStatus: DEFAULT_NEW_ROUND_STATUS,
     ignored: { projects: [], records: [], ...ignored },
     limits: {
       similarityThreshold: DEFAULT_SIMILARITY_THRESHOLD,
@@ -140,12 +142,22 @@ export function toThingsProjects(projects: ThingsProject[]): ThingsProjects {
   for (const project of projects) {
     const { id, title, status, completionDate = "" } = project;
     const { notes = "", area = null, tags = [] } = project;
-    const read = { id, title, notes, area, tags: [...tags] };
+    const round =
+      project.roundOf === undefined || project.repeats
+        ? {}
+        : {
+            round: {
+              of: project.roundOf,
+              createdAt: new Date(project.createdOn!).toISOString(),
+            },
+          };
+    const read = { id, title, notes, area, tags: [...tags], ...round };
     if (project.trashed || project.repeats)
       things.setAside.push({
         id,
         title,
         reason: project.trashed ? "trashed" : "repeating",
+        ...round,
       });
     else if (status === "open") things.open.push(read);
     else

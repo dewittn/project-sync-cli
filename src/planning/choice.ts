@@ -3,6 +3,8 @@ import type { PlanningInput } from "./input.ts";
 import { resolveMapping } from "./mapping.ts";
 import type { Candidate, ProjectRef, RecordId, RecordRef } from "./plan.ts";
 import { readRecords } from "./records.ts";
+import { decideRound, takesRound } from "./round-changes.ts";
+import { readRounds } from "./rounds.ts";
 import { normalizeTitle } from "./texts.ts";
 import { lettersIn, readTitle } from "./titles.ts";
 
@@ -12,16 +14,22 @@ export function planChosenPair(
   recordId: RecordId | null,
 ): Decided | undefined {
   const fields = resolveMapping(input.table, input.fieldMappings);
+  const { rounds } = readRounds(input);
+  const { lastSynced, newRoundStatus } = input;
+  const tools = { rounds, fields, lastSynced, newRoundStatus };
   const project = input.things.open.find(({ id }) => id === projectId);
-  if (!project) return undefined;
+  const round = rounds.currentFor(projectId);
   if (recordId === null)
-    return decide(project, { decision: "create" }, fields, []);
+    return project && decide(project, { decision: "create" }, tools);
   const record = readRecords(input, fields).find(
     ({ ref }) => String(ref.id) === String(recordId),
   );
   if (!record) return undefined;
+  if (round?.id === projectId && takesRound(round, record))
+    return decideRound(round, "link", record, tools);
+  if (!project) return undefined;
   const match = { decision: "link", record } as const;
-  const linked = decide(project, match, fields, input.lastSynced);
+  const linked = decide(project, match, tools);
   return record.isClosed ? onlyLinked(linked) : linked;
 }
 
@@ -37,6 +45,13 @@ function onlyLinked({ decision }: Decided): Decided {
     },
     issues: [],
   };
+}
+
+export function sameProjectIn(
+  input: PlanningInput,
+): (one: string, other: string) => boolean {
+  const { rounds } = readRounds(input);
+  return (one, other) => rounds.keyOf(one) === rounds.keyOf(other);
 }
 
 export function findPassedOver(

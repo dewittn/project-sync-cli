@@ -1,6 +1,12 @@
 import { Failure } from "../failure.ts";
 import { reviewClosedProjects } from "./closed-projects.ts";
+import { planClosedRounds } from "./closed-rounds.ts";
 import { decide } from "./decisions.ts";
+import {
+  listEarlierRounds,
+  listRoundsToRemember,
+  markRounds,
+} from "./earlier-rounds.ts";
 import type { PlanningInput } from "./input.ts";
 import { resolveMapping } from "./mapping.ts";
 import { Matcher } from "./matching.ts";
@@ -14,11 +20,14 @@ import type {
   Plan,
   ProjectDecision,
 } from "./plan.ts";
-import { readRecords } from "./records.ts";
+import { readRecords, type SyncRecord } from "./records.ts";
+import { foreseeLink, type RoundTools } from "./round-changes.ts";
+import { staysClosed } from "./round-status.ts";
+import { readRounds } from "./rounds.ts";
 import { haveSameWords } from "./texts.ts";
 
 export function makePlan(input: PlanningInput): Plan {
-  const { things, ignored, limits, lastSynced } = input;
+  const { things, limits, lastSynced, newRoundStatus } = input;
   const fields = resolveMapping(input.table, input.fieldMappings);
   const records = readRecords(input, fields);
   checkReadOnce("project", [
@@ -32,12 +41,23 @@ export function makePlan(input: PlanningInput): Plan {
   );
 
   const open = things.open.toSorted((a, b) => compareText(a.id, b.id));
-  const pairs = new Pairs({ ...things, open }, records, ignored.projects);
-  const matcher = new Matcher(pairs, input);
+  const read = readRounds(input);
+  const { rounds, ignored } = read;
+  const tools = { rounds, fields, lastSynced, newRoundStatus };
+  const { pairs, matcher } = matchAll({ ...input, ignored }, records, tools);
   const decided = open.map((project) =>
-    decide(project, matcher.match(project), fields, lastSynced),
+    decide(project, matcher.match(project), tools),
   );
-  const projects = decided.map(({ decision }) => decision);
+  const ofOpen = decided.map(({ decision }) => decision);
+  const closedRounds = planClosedRounds(matcher, tools);
+  const projects = [...ofOpen, ...closedRounds.decisions];
+  const earlierRounds = listEarlierRounds(
+    open,
+    pairs,
+    new Map(ofOpen.map(({ project, why }) => [project.id, why])),
+  );
+  const isEarlier = new Set(earlierRounds.map(({ project }) => project.id));
+  const roundsToRemember = listRoundsToRemember(records, read, input);
   const creations = planNewThingsProjects(
     pairs,
     things.areas,
@@ -46,8 +66,11 @@ export function makePlan(input: PlanningInput): Plan {
     input.recordsInDoubt,
     limits,
   );
-  const closed = reviewClosedProjects(records, things, ignored, fields);
-  const issues = [...decided, closed].flatMap((part) => part.issues);
+  const closed = reviewClosedProjects(records, things, ignored, fields, rounds);
+  const issues = markRounds(
+    [...decided, closedRounds, closed].flatMap((part) => part.issues),
+    rounds,
+  );
 
   return {
     projects,
@@ -55,16 +78,40 @@ export function makePlan(input: PlanningInput): Plan {
     issues: issues.toSorted((a, b) => compareText(a.key, b.key)),
     report: {
       closedRecords: projects.flatMap(toClosedRecordEntry),
-      goneProjects: closed.goneProjects,
+      goneProjects: [...closed.goneProjects, ...closedRounds.goneProjects],
       heldBack: creations.heldBack,
       differentTexts: projects.flatMap(toDifferentTextsEntry),
       ignored: [
-        ...projects.flatMap(toIgnoredEntry),
+        ...projects
+          .filter(({ project }) => !isEarlier.has(project.id))
+          .flatMap(toIgnoredEntry),
         ...closed.ignored,
         ...creations.ignored,
       ],
+      ...(earlierRounds.length ? { earlierRounds } : {}),
     },
+    ...(roundsToRemember.length ? { roundsToRemember } : {}),
   };
+}
+
+function matchAll(
+  input: PlanningInput,
+  records: SyncRecord[],
+  tools: RoundTools,
+): { pairs: Pairs; matcher: Matcher } {
+  const { things, ignored } = input;
+  const open = things.open.toSorted((a, b) => compareText(a.id, b.id));
+  const pairs = new Pairs(
+    { ...things, open },
+    records,
+    ignored,
+    tools.rounds,
+    (project, record) => staysClosed(project, record, tools),
+  );
+  const matcher = new Matcher(pairs, input, (project, record) =>
+    foreseeLink(project, record, tools),
+  );
+  return { pairs, matcher };
 }
 
 function toClosedRecordEntry(decided: ProjectDecision): ClosedRecordEntry[] {

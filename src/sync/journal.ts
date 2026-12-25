@@ -3,6 +3,7 @@ import type { RecordId } from "../planning/plan.ts";
 import type { Choice, ChoiceEntry, StoredChoice } from "./choices.ts";
 import type { JsonLines } from "./json-lines.ts";
 import type { Change, SyncIssue, Values } from "./result.ts";
+import type { RoundEntry } from "./round-memory.ts";
 import { isSameId } from "./values.ts";
 
 type Stamp = { runId: string; time: string };
@@ -30,11 +31,12 @@ export type JournalEntry =
       problem: string | null;
     } & Stamp)
   | ({ event: "settled"; changeId: string } & Stamp)
+  | RoundEntry
   | ChoiceEntry;
 
 type AboutChange = Exclude<
   JournalEntry,
-  ChangeEntry | LeftOutEntry | ChoiceEntry
+  ChangeEntry | LeftOutEntry | RoundEntry | ChoiceEntry
 >;
 
 export type ChangeCount = { made: number; unclear: number };

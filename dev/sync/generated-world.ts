@@ -1,5 +1,6 @@
 import type { PlanningInput } from "../../src/planning/input.ts";
 import type { ThingsItem } from "../../src/things/items.ts";
+import type { RoundOf } from "../../src/things/projects.ts";
 import { AREAS } from "../scenarios/scenarios.ts";
 import { type FakeThingsData } from "../things/fake-data.ts";
 import { project, World } from "./test-sync.ts";
@@ -18,25 +19,28 @@ export async function openGeneratedWorld(
 ): Promise<World> {
   const world = await World.open({
     projects: [
-      ...things.open.map(({ id, title, notes, area, tags }) =>
+      ...things.open.map(({ id, title, notes, area, tags, round }) =>
         toItem(id, title, {
+          ...roundFields(round),
           ...(notes ? { notes } : {}),
           ...(area ? { "area-id": AREA_IDS[area] } : {}),
           ...(tags.length ? { tags: tags.map(asInThings) } : {}),
         }),
       ),
-      ...things.closed.map(({ id, title, state, closedOn }) =>
+      ...things.closed.map(({ id, title, notes, state, closedOn, round }) =>
         toItem(id, title, {
+          ...roundFields(round),
+          ...(round && notes ? { notes } : {}),
           [state]: true,
           "completion-date": closedOn + CLOSED_AT,
         }),
       ),
-      ...things.setAside.map(({ id, title, reason }) =>
+      ...things.setAside.map(({ id, title, reason, round }) =>
         toItem(
           id,
           title,
           reason === "trashed"
-            ? { trashed: true }
+            ? { trashed: true, ...roundFields(round) }
             : { repeat: { every: 1, unit: "week" } },
         ),
       ),
@@ -72,6 +76,11 @@ export async function openGeneratedWorld(
 }
 
 const asInThings = (tag: string) => (tag === "backlog" ? "Backlog" : tag);
+
+function roundFields(round?: RoundOf): object {
+  if (!round) return {};
+  return { "repeating-id": round.of, "creation-date": round.createdAt };
+}
 
 function toItem(id: string, title: string, attributes: object): ThingsItem {
   const item = project(id, title);

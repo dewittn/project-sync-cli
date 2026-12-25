@@ -9,6 +9,7 @@ import type {
   ProjectState,
   RecordId,
   RecordRef,
+  RoundChange,
   TagChange,
   Texts,
 } from "../planning/plan.ts";
@@ -42,6 +43,7 @@ export type Task = {
   finishesMerge: string | null;
   settlesCreation: string | null;
   namesCreation: OpenCreation | null;
+  round?: RoundChange;
 };
 
 export type TaskTools = {
@@ -199,6 +201,7 @@ export function describeStep(task: Task, step: Step): Change {
         old: isNew ? {} : pick(({ from }) => from),
         new: pick(({ to }) => to),
         why: [...new Set(step.changes.map(({ why }) => why))].join(" "),
+        ...(task.round ? { round: task.round } : {}),
       };
     }
     case "write note":
@@ -268,6 +271,7 @@ function toProjectTask(
       texts: decided.texts,
       ...identifiedCreation(decided, identified),
       merge: merges.find((issue) => issue.project.id === project.id) ?? null,
+      ...(decided.round ? { round: decided.round } : {}),
     },
   ];
 }

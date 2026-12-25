@@ -55,7 +55,7 @@ function titledItems(
   }));
 }
 
-function toItem(project: ThingsProject): ThingsItem {
+export function toItem(project: ThingsProject): ThingsItem {
   const attributes = {
     title: project.title,
     notes: project.notes,
@@ -67,7 +67,8 @@ function toItem(project: ThingsProject): ThingsItem {
     completed: project.status === "completed" || undefined,
     canceled: project.status === "canceled" || undefined,
     "completion-date": project.completionDate,
-    "creation-date": CREATED,
+    "repeating-id": project.roundOf,
+    "creation-date": project.createdOn ?? CREATED,
     "modification-date": project.completionDate ?? CREATED,
   };
   const present = Object.entries(attributes).filter(

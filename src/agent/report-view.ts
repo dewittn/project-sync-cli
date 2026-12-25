@@ -19,6 +19,12 @@ import {
   nameSubject,
 } from "./describe-choice.ts";
 import { LEFT_OUT } from "../trial.ts";
+import {
+  describeEarlierRound,
+  describeNews,
+  EARLIER_ROUNDS,
+  ROUNDS,
+} from "./describe-rounds.ts";
 import { describeLeftOut } from "./left-out.ts";
 import { inQuotes, toOneLine } from "./one-line.ts";
 
@@ -75,6 +81,7 @@ export function buildReport(records: RunRecords): ReportView {
     { heading: "Commands that stopped", items: stoppedItems(facts) },
     { heading: "Created in NocoDB", items: createdItems(facts, "nocodb") },
     { heading: "Created in Things", items: createdItems(facts, "things") },
+    { heading: ROUNDS, items: describeNews(facts.rounds).map(asItem) },
     {
       heading: LEFT_OUT,
       items: facts.leftOut.map(describeLeftOut).map(asItem),
@@ -228,6 +235,7 @@ function createdItems(
 function describePlanReport(report: PlanReport | null): ReportSection[] {
   if (!report) return [];
   const { closedRecords, goneProjects, differentTexts, heldBack } = report;
+  const { earlierRounds = [] } = report;
   return [
     {
       heading: "Records held back, so not created in Things",
@@ -248,6 +256,10 @@ function describePlanReport(report: PlanReport | null): ReportSection[] {
         .map(({ record, why }) =>
           asItem(`record ${nameRecord(record)}: ${why}`),
         ),
+    },
+    {
+      heading: EARLIER_ROUNDS,
+      items: earlierRounds.map(describeEarlierRound).map(asItem),
     },
     {
       heading: "Notes and Goals left with different words",

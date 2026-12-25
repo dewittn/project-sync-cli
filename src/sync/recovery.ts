@@ -1,6 +1,6 @@
 import type { IgnoreList, SyncedTexts } from "../planning/input.ts";
 import type { MappedFields } from "../planning/mapping.ts";
-import type { RecordId, RecordRef } from "../planning/plan.ts";
+import type { RecordId, RecordRef, RoundToRemember } from "../planning/plan.ts";
 import { isClosedStatus } from "../planning/status.ts";
 import { cleanText, isSameText } from "../planning/texts.ts";
 import type { OpenProject } from "../things/projects.ts";
@@ -45,6 +45,7 @@ export type Recovery = {
   issues: SyncIssue[];
   blockedProjects: Set<string>;
   blockedRecords: Set<string>;
+  rounds: RoundToRemember[];
 };
 
 type Unfinished = {
@@ -75,6 +76,7 @@ export function recover(
     issues: [],
     blockedProjects: new Set(),
     blockedRecords: new Set(),
+    rounds: [],
   };
   const current: TaskTools = { ...tools, snapshot };
   const ignoredRecords = new Set(ignored.records.map(String));

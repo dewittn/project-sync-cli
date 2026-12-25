@@ -41,10 +41,15 @@ export async function readProjects(
     areas: areas.map(({ name }) => name),
   };
   for (const project of projects) {
-    const { id, title, state, closedOn } = project;
+    const { id, title, state, closedOn, round } = project;
     const withArea = toOpenProject(project, areaNames);
     if (state === "repeating" || state === "trashed")
-      read.setAside.push({ id, title, reason: state });
+      read.setAside.push({
+        id,
+        title,
+        reason: state,
+        ...(round ? { round } : {}),
+      });
     else if (state === "open") read.open.push(withArea);
     else read.closed.push({ ...withArea, state, closedOn: closedOn! });
   }
@@ -117,16 +122,15 @@ export async function readAreas(
 }
 
 function toOpenProject(
-  { id, title, notes, tags, areaId }: ProjectItem,
+  { id, title, notes, tags, areaId, round }: ProjectItem,
   areaNames: Map<string, string>,
 ): OpenProject {
-  if (areaId === null) return { id, title, notes, area: null, tags };
-  const area = areaNames.get(areaId);
+  const area = areaId === null ? null : areaNames.get(areaId);
   if (area === undefined)
     throw new ThingsError(
       `The "area-id" of the project ${id} matches no area in Things.`,
     );
-  return { id, title, notes, area, tags };
+  return { id, title, notes, area, tags, ...(round ? { round } : {}) };
 }
 
 function checkFieldsInUse(projects: ThingsItem[]): void {

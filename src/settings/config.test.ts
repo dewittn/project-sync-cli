@@ -24,6 +24,7 @@ test("used keys keep their names, and old ones are gone after a save", async () 
       baseId: "pbase",
       similarityThreshold: 0.7,
       maxNewThingsProjects: 2,
+      newRoundStatus: "Next up",
     };
     const file = await writeConfig(dir, {
       ...used,
@@ -66,6 +67,9 @@ test.each([
   ['{ "maxNewThingsProjects": -1 }', '"maxNewThingsProjects" is not'],
   ['{ "maxNewThingsProjects": 1.5 }', '"maxNewThingsProjects" is not'],
   ['{ "maxNewThingsProjects": null }', '"maxNewThingsProjects" is not'],
+  ['{ "newRoundStatus": 3 }', '"newRoundStatus" is not'],
+  ['{ "newRoundStatus": null }', '"newRoundStatus" is not'],
+  ['{ "newRoundStatus": " " }', '"newRoundStatus" is not'],
   ['{ "nocodbToken": "with\\nbreak" }', "character that a request cannot"],
 ])(
   "a config holding %p stops with its cause, and no token",

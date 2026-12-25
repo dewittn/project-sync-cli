@@ -16,7 +16,7 @@ Only one test command at a time may use the local NocoDB. `test:rebuild` deletes
 
 The files that `test:mirror` names in `package.json` are written once and run at both levels. `openTestNocoDb` in `nocodb/test-nocodb.ts` gives them a table on the fake NocoDB, or on the local one when `PRJSYNC_TEST_NOCODB` is `mirror`. When the two disagree, correct `nocodb/fake-nocodb.ts`.
 
-`sync/test-sync.ts` gives the tests of the sync a `World`: a table, a fake Things in the same process, and records in memory. `killAt` freezes a run for good at any write or record, as a kill would. `sync/every-change.ts` holds projects that need every kind of change, `sync/generated-world.ts` makes worlds from a seed, and `sync/undo.ts` puts everything back from the journal.
+`sync/test-sync.ts` gives the tests of the sync a `World`: a table, a fake Things in the same process, and records in memory. `killAt` freezes a run for good at any write or record, as a kill would. `sync/every-change.ts` holds projects that need every kind of change, `sync/generated-world.ts` makes worlds from a seed, `sync/round-world.ts` makes rounds of repeating projects, and `sync/undo.ts` puts everything back from the journal.
 
 `syncAsAgent`, `resolve` and `report` of a `World` run the agent's commands on it, and `replies` holds what they answered. `sync/every-issue.ts` makes a world with every kind of issue, and `sync/agent-session.ts` reads the commands from a reply and fills them in.
 
@@ -113,7 +113,9 @@ dist/release/check-things-writes "<title>" [area]
 
 A scenario's `alsoRaises` names the kinds of issue that come with its result. The exact match raises `notes_merged`, because its note and Goal hold different text that was never synced.
 
-`planning/` turns the scenarios into input for the planner, applies a plan to plain data in memory, and generates inputs from a fixed seed.
+`ROUND_SCENARIOS` hold every state of a repeating project, with the Status that its record should end with. Only the tests of the planner use them, so they are not in the fake Things or the local NocoDB.
+
+`planning/` turns the scenarios into input for the planner, applies a plan to plain data in memory, and generates inputs from a fixed seed. `planning/generate-rounds.ts` adds rounds to those, and `planning/round-history.ts` plays months of rounds, edits and moved cards. `planning/expected-round.ts` works out apart from the planner where the record has to end.
 
 ## Matching cases
 

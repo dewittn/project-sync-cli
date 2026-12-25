@@ -3,6 +3,7 @@ import type { Queue, QueuedIssue } from "../sync/queue.ts";
 import {
   type Change,
   describeCounts,
+  type FinishedChoice,
   type SyncResult,
 } from "../sync/result.ts";
 import type { RunRecords } from "../sync/run-records.ts";
@@ -17,6 +18,7 @@ import {
   listLeftOut,
   nameSubject,
 } from "./describe-choice.ts";
+import { describeNews, describeRounds } from "./describe-rounds.ts";
 import { type IssueView, viewIssue } from "./issue-view.ts";
 import { inQuotes, toOneLine } from "./one-line.ts";
 import reminder from "./reminder.md" with { type: "text" };
@@ -30,6 +32,7 @@ const NOTHING_MORE = "This command itself changed nothing.";
 export function replyToSync(
   {
     counts,
+    changes,
     leftOut,
     alsoChanged,
     finishedChoices,
@@ -44,7 +47,9 @@ export function replyToSync(
     ...finishedChoices.flatMap((one) => [
       describeEarlier(one),
       ...describeEffects(one),
+      ...roundsOf(one, records),
     ]),
+    ...describeRounds(changes),
     ...describeAlsoChanged(alsoChanged),
     ...listLeftOut(leftOut),
     ...listUnknown(unknownDecisions),
@@ -78,6 +83,7 @@ export function replyToDryRun(
             `Choices that an earlier command left unfinished: ${unfinished}. A sync finishes them first.`,
           ]
         : []),
+      ...describeRounds(changes),
       ...changes.map(describeChange),
       ...listLeftOut(leftOut),
       ...issues.map(
@@ -88,6 +94,12 @@ export function replyToDryRun(
       ...listUnknown(unknownDecisions),
     ],
   };
+}
+
+function roundsOf(stored: FinishedChoice, { journal }: RunRecords): string[] {
+  return describeNews(
+    journal.changesFor(stored).filter(({ written }) => written !== "no"),
+  );
 }
 
 function describeChange({ side, action, title, ...change }: Change): string {
@@ -117,8 +129,13 @@ export function replyToChoice(
   const reply: Reply = {
     message: [...others.map((one) => describeEarlier(one)), outcome].join(" "),
     notes: [
-      ...others.flatMap((one) => describeEffects(one)),
-      ...(chosen ? describeEffects(chosen) : []),
+      ...others.flatMap((one) => [
+        ...describeEffects(one),
+        ...roundsOf(one, records),
+      ]),
+      ...(chosen
+        ? [...describeEffects(chosen), ...roundsOf(chosen, records)]
+        : []),
       ...(added.length
         ? [
             `The queue has grown by ${added.length}: ${added.map(({ id, issue }) => `${id} ${issue.kind} about ${nameSubject(issue)}`).join(", ")}.`,

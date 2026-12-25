@@ -1,5 +1,6 @@
 import { ThingsError } from "./errors.ts";
 import { lacks, type ThingsItem } from "./items.ts";
+import type { RoundOf } from "./projects.ts";
 import { isObject, isText, isTextList } from "./values.ts";
 
 type State = "open" | "completed" | "canceled" | "repeating" | "trashed";
@@ -14,6 +15,7 @@ export type ProjectItem = {
   list: string | undefined;
   state: State;
   closedOn: string | undefined;
+  round?: RoundOf;
 };
 
 const DATE_TIME =
@@ -32,6 +34,8 @@ const FIELDS: Record<string, Check> = {
   completed: isFlag,
   canceled: isFlag,
   "completion-date": isDateTime,
+  "repeating-id": isText,
+  "creation-date": isDateTime,
 };
 
 export function toProjectItem({
@@ -65,6 +69,27 @@ export function toProjectItem({
     list: attributes.when as string | undefined,
     state,
     closedOn: completionDate && toLocalDate(completionDate),
+    ...readRound(attributes, state, owner),
+  };
+}
+
+function readRound(
+  attributes: ThingsItem["attributes"],
+  state: State,
+  owner: string,
+): { round?: RoundOf } {
+  const of = attributes["repeating-id"] as string | undefined;
+  const created = attributes["creation-date"] as string | undefined;
+  if (!of || state === "repeating") return {};
+  if (created === undefined) throw lacks(owner, "creation-date");
+  const closed = attributes["completion-date"] as string | undefined;
+  const isClosed = state === "completed" || state === "canceled";
+  return {
+    round: {
+      of,
+      createdAt: new Date(created).toISOString(),
+      ...(isClosed ? { closedAt: new Date(closed!).toISOString() } : {}),
+    },
   };
 }
 

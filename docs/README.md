@@ -30,9 +30,21 @@ Each project in Things has one record in the table. The record holds the project
 - An active record without a project gets a project in Things. One sync creates at most five. When there are more, it creates none and says so.
 - When only one of the note and the Goal was edited, the edit goes to the other side. When both were edited, the two texts are merged, the note first, and the merge waits for someone to look at it.
 - A record whose Status starts with `Completed`, `Canceled` or `On Hold` is closed. Its name and Goal stay as they are.
-- Repeating projects are left out.
+- A repeating project has one record for all its rounds. See [Repeating projects](#repeating-projects).
 
 `prjsync` never guesses. When two titles are only similar, two projects have the same title, or a write fails, it leaves the project alone and lists it as an open issue. A sync asks nothing in the middle. The issues are settled afterwards, in one of [two modes](#two-modes).
+
+### Repeating projects
+
+Things makes a new project for every round of a repeating one. In the table they share one record, which goes with the latest round.
+
+- **A new round begins:** a completed or canceled record goes back to `On Deck`, and any other Status stays. The note of the new round replaces the Goal, or is merged with it when you had edited the Goal.
+- **A round is completed:** the record gets `Completed: <year>`, whatever its Status was. This happens once, so a card you move afterwards stays where you put it.
+- **A round is canceled:** `prjsync` tells you and changes nothing.
+- **The latest round is deleted:** the record goes back to the round before, with the Status it had, unless you moved the card.
+- **You ignore a round:** all later rounds are ignored too. A line in the decisions file with the id of the repeating project itself does the same.
+
+`prjsync` asks only when it can't know something, for example when two records have the title, or when a sync was stopped while it closed a record and the card has moved since.
 
 ## Install
 
@@ -203,8 +215,11 @@ A value is taken from the first place that has it: an option of the command, a v
 | Field mappings          | `map --add "<field>:<property>"`             | none               | none                   |
 | `similarityThreshold`   | Edit `config.json`. 0.4 unless set           | none               | none                   |
 | `maxNewThingsProjects`  | Edit `config.json`. 5 unless set             | none               | none                   |
+| `newRoundStatus`        | Edit `config.json`. `On Deck` unless set     | none               | none                   |
 
 `similarityThreshold` is how alike two titles have to be before `prjsync` asks about them, above 0 and up to 1. A mapping looks like `prjsync map --add "Goal:notes"`. The properties are `title`, `id`, `notes`, `area` and `status`.
+
+`newRoundStatus` is the Status that a completed or canceled record gets when a new round of its repeating project begins. The table needs an option and Things a tag with that name. Without the option the record stays as it is, and `prjsync` asks you to add it.
 
 ## The decisions file
 
@@ -252,7 +267,7 @@ The kind of program is fixed when it is built. Only a release build uses `~/.prj
 
 ## Known limits
 
-- **Always sync a table from the same Mac.** What was synced last is remembered only there. A second Mac can overwrite an edit or make a project twice.
+- **Always sync a table from the same Mac.** What was synced last is remembered only there. A second Mac can overwrite an edit or make a project twice. It can also set the Status of a completed round once more, and this isn't always announced.
 - **Two home folders can sync the same table at the same time.** The lock is in the home folder. Use one.
 - **An edit that is taken back can be missed.** This happens when a text was written but `prjsync` was stopped before it learned that, and you then put exactly the old text back. The next sync takes your side for the unedited one.
 - **It can't delete.** A project or record that is gone on one side stays on the other, and the summary names it.

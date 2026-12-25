@@ -1,12 +1,14 @@
 import { describeError, Failure } from "../failure.ts";
 import type { Table } from "../nocodb/table.ts";
 import type {
+  IgnoreList,
   PlanningInput,
   PlanningLimits,
   SyncedTexts,
 } from "../planning/input.ts";
 import { makePlan } from "../planning/make-plan.ts";
 import { resolveMapping } from "../planning/mapping.ts";
+import { readRounds } from "../planning/rounds.ts";
 import type { Plan, RecordId } from "../planning/plan.ts";
 import type { FieldMappings } from "../settings/config.ts";
 import type { ThingsSource } from "../things/things.ts";
@@ -44,6 +46,7 @@ export type SyncParts = {
   decisions: Decisions;
   fieldMappings: FieldMappings;
   limits: PlanningLimits;
+  newRoundStatus: string;
   clock?: Clock;
   stopIfAsked?: () => void;
   editDecisions?: EditDecisions;
@@ -58,6 +61,7 @@ export type Prepared = {
   recovery: Recovery;
   tasks: Task[];
   input: PlanningInput;
+  ignored: IgnoreList;
   tools: TaskTools;
 };
 
@@ -156,15 +160,22 @@ export async function prepare(
   scope: PassScope,
 ): Promise<Prepared> {
   const { table, records, decisions, fieldMappings, limits } = parts;
+  const { newRoundStatus } = parts;
   const { shape } = table;
   const fields = resolveMapping(shape, fieldMappings);
   const { primaryKey } = shape;
   const { isTrial } = records;
   const tools = { snapshot, fields, primaryKey, isTrial };
+  const knownRounds = records.rounds.known();
+  const { ignored } = readRounds({
+    things: snapshot.things,
+    ignored: decisions.ignored,
+    knownRounds,
+  });
   const recovery = recover(tools, {
     creations: await findInterrupted(parts),
     merges: records.merges.latest(),
-    ignored: decisions.ignored,
+    ignored,
   });
   const known = records.syncedTexts();
   recovery.syncedTexts = withoutKnown(recovery.syncedTexts, known);
@@ -177,18 +188,21 @@ export async function prepare(
     lastSynced: [...known, ...recovery.syncedTexts],
     recordsInDoubt: [],
     limits,
+    newRoundStatus,
+    knownRounds,
   };
   settleUnclear(recovery, findLinks(makePlan(input), scope));
   const plan = makePlan({
     ...input,
     recordsInDoubt: [...recovery.blockedRecords],
   });
+  recovery.rounds = plan.roundsToRemember ?? [];
   const recovered: TaskTools = { ...tools, snapshot: recovery.snapshot };
   const planned = toTasks(plan, recovered, { ...scope, ...recovery });
   const tasks = [...recovery.tasks, ...planned].filter(({ project, record }) =>
     isInScope(scope, project?.id, record?.id),
   );
-  return { plan, recovery, tasks, input, tools: recovered };
+  return { plan, recovery, tasks, input, ignored, tools: recovered };
 }
 
 function isInScope(
@@ -232,7 +246,7 @@ async function findInterrupted({
       : [];
     interrupted.push({
       ...creation,
-      createdSince: since.filter(({ id }) => !known.has(id)),
+      createdSince: since.filter(({ id, round }) => !round && !known.has(id)),
     });
   }
   return interrupted;
@@ -296,6 +310,7 @@ async function noteWhatWasFound(recovery: Recovery, run: Run): Promise<void> {
   for (const id of recovery.settled) await journal.settle(id, run.stamp);
   for (const { id, event } of recovery.endedMerges)
     await merges.end(id, event, run.stamp);
+  await run.records.rounds.remember(recovery.rounds, run.stamp);
 }
 
 function notTried(task: Task): TaskOutcome {

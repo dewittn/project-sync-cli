@@ -5,7 +5,7 @@ import type { Choice } from "./choices.ts";
 import { isSaved } from "./owner-lines.ts";
 import { findCandidate } from "./owner-pick.ts";
 import type { PassScope, Prepared, SyncParts } from "./pass.ts";
-import { carriersOf, type Situation } from "./queue.ts";
+import { carriersOfRounds, type Situation } from "./queue.ts";
 import type { Recovery } from "./recovery.ts";
 import type { SyncIssue } from "./result.ts";
 import { findCreated, tasksToRetry } from "./retry.ts";
@@ -35,6 +35,8 @@ const HAS_RECORD =
   "the project has a record by now, and nothing shows that prjsync made it";
 const ALREADY_SO = "it is already so, and nothing shows that prjsync did it";
 const DOES_MORE = "a sync would now change something else than what was shown";
+const NO_STATUS =
+  "the table has no option for the Status that a new round gets";
 const NOTHING_LEFT = "nothing is left to change for it";
 const SAVED_ELSEWHERE = ["keep", "ignore", "defer", "none of them"];
 
@@ -62,7 +64,7 @@ export function planWork(
     case "create":
       return pairWork(choice, situation, scope, parts.records);
     case "set-status":
-      return statusWork(choice, prepared);
+      return statusWork(choice, situation);
     case "text":
       return textWork(choice, prepared);
     case "retry": {
@@ -99,7 +101,7 @@ function pairWork(
   const { tools, plan, input, tasks: planned } = prepared;
   const { resolution, project, record, clears } = choice;
   const chosen = resolution === "link" ? record!.id : null;
-  const carriers = carriersOf(prepared, project!.id);
+  const carriers = carriersOfRounds(prepared, project!.id);
   const [own, ...others] = carriers;
   const isLanded =
     own !== undefined &&
@@ -119,6 +121,7 @@ function pairWork(
   if (!isUnchanged(choice, prepared, chosen)) return { obstacle: CHANGED };
   const pair = planChosenPair(input, project!.id, chosen);
   if (!pair) return { obstacle: CHANGED };
+  if (pair.decision.decision === "issue") return { obstacle: NO_STATUS };
   const recovery =
     issue?.kind === "unclear_creation"
       ? settledBy(choice, prepared.recovery)
@@ -191,6 +194,7 @@ function noneWork({ record }: Choice, { recovery, tools }: Prepared): Work {
 }
 
 function limitTo(only: Property, task: Task): Task {
+  if (only === "status" && task.round) return task;
   const steps = task.steps.flatMap((step): Step[] => {
     if (step.kind === "create record") return [step];
     if (step.kind !== "update record") return [];
@@ -230,13 +234,16 @@ function clearTask(
   };
 }
 
-function statusWork(choice: Choice, { tools }: Prepared): Work {
+function statusWork(choice: Choice, { prepared, issues }: Situation): Work {
+  const { tools } = prepared;
   const { record, project, proposal } = choice;
   if (!proposal || !findRecord(tools, record!.id)) return { obstacle: CHANGED };
   const expected = readExpected(tools, record!.id);
   const current = textOf(expected[proposal.field]);
   if (current === proposal.to) return { tasks: [], isCarriedOut: true };
   if (!isUnchanged(choice, { tools }, record!.id)) return { obstacle: CHANGED };
+  const issue = issues.find(({ key }) => key === choice.issue.key);
+  const round = issue?.kind === "project_completed" && issue.round;
   return {
     isCarriedOut: false,
     tasks: [
@@ -247,6 +254,7 @@ function statusWork(choice: Choice, { tools }: Prepared): Work {
         record,
         expected,
         steps: [{ kind: "update record", changes: [proposal] }],
+        ...(round ? { round } : {}),
       },
     ],
   };

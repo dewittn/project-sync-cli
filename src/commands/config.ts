@@ -47,7 +47,8 @@ const HELP = `Usage: prjsync config [options]
 
 Only in config.json:
   similarityThreshold      How similar two titles must be to need a decision, above 0 and up to 1 (0.4)
-  maxNewThingsProjects     The most projects one sync may create in Things (5)`;
+  maxNewThingsProjects     The most projects one sync may create in Things (5)
+  newRoundStatus           The Status of a closed record when a new round of its repeating project begins (On Deck)`;
 
 export const configCommand: Command = {
   summary: "Show or change the settings",

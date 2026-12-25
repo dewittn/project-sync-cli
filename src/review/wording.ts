@@ -11,6 +11,7 @@ import type {
   Candidate,
   GoneProjectEntry,
   Holder,
+  Issue,
   PlanReport,
   RecordRef,
 } from "../planning/plan.ts";
@@ -52,6 +53,8 @@ export const WORDS = {
     "The sync is finished, but what is waiting for you could not be read again, so the number may be out of date.",
   reviewNow: "Do you want to go through them now?",
   runReview: "Run `prjsync review` to go through them.",
+  movedCard:
+    "If you moved the card yourself, set the Status here and move the card back afterwards. It stays there then.",
   noTerminal:
     "The review asks questions, so it needs a terminal. Without one, use `prjsync report` to see what is open and `prjsync resolve` to settle it.",
   forPeople:
@@ -434,7 +437,7 @@ export function sayDetail(
     case "invalid_value":
       return issue.property === "title"
         ? "no title"
-        : `area ${quote(issue.value)}`;
+        : `${issue.property} ${quote(issue.value)}`;
     case "write_failed":
       return record ? `record ${record.id}` : "";
     case "unclear_creation":
@@ -451,17 +454,21 @@ export function sayMatter({ queued, waitsFor, ...item }: Item): string {
   switch (issue.kind) {
     case "unmatched_project":
       return issue.candidates.length === 1
-        ? "It has no record. One has a similar name."
-        : `It has no record. ${issue.candidates.length} have similar names.`;
+        ? `It has no record. One has a similar name.${sayLater(issue)}`
+        : `It has no record. ${issue.candidates.length} have similar names.${sayLater(issue)}`;
     case "ambiguous_match":
-      return toOneLine(issue.why);
+      return `${toOneLine(issue.why)}${sayLater(issue)}`;
     case "uuid_conflict":
-      return "The record with its name belongs to another project.";
+      return `The record with its name belongs to another project.${sayLater(issue)}`;
     case "project_completed":
+      if (issue.round && issue.proposal)
+        return `${toOneLine(issue.why)} ${WORDS.movedCard}`;
       return issue.proposal
         ? "It is completed in Things, and its record is still active."
         : toOneLine(issue.why);
     case "invalid_value":
+      if (issue.property === "status")
+        return `A new round has begun, and NocoDB has no Status ${quote(issue.value)}. Add it to the field there, then check again.`;
       return issue.property === "title"
         ? "It has no title. Give it one in Things, then check again."
         : `NocoDB has no area ${quote(issue.value)}. Add it to the field there, then check again.`;
@@ -472,6 +479,12 @@ export function sayMatter({ queued, waitsFor, ...item }: Item): string {
     case "notes_merged":
       return sayMerge(issue, item);
   }
+}
+
+function sayLater({ isRound }: Issue): string {
+  return isRound
+    ? " It repeats, so your answer also holds for its later rounds."
+    : "";
 }
 
 function sayMerge(
@@ -512,9 +525,11 @@ export function labelStep({ queued }: Item, step: Step): Label {
         return { text: "Never make a project for it" };
       return {
         text:
-          queued.issue.kind === "project_completed"
-            ? "Leave the record as it is, for good"
-            : "Never sync this project",
+          "isRound" in queued.issue
+            ? "Never sync this repeating project"
+            : queued.issue.kind === "project_completed"
+              ? "Leave the record as it is, for good"
+              : "Never sync this project",
       };
     case "set status":
       return { text: `Set the Status to ${proposalOf(queued.issue)}` };
@@ -599,9 +614,15 @@ function sayStep(
   check: LinkCheck | null,
   decisionsFile: string,
 ): string[] {
-  const { record } = item.queued.issue;
+  const { issue } = item.queued;
+  const { record } = issue;
   if (step.kind === "ignore")
-    return [`To undo it, take its line out of ${basename(decisionsFile)}.`];
+    return [
+      ...("isRound" in issue && step.what === "project"
+        ? ["Its later rounds are not synced either."]
+        : []),
+      `To undo it, take its line out of ${basename(decisionsFile)}.`,
+    ];
   if (step.kind === "none of them")
     return ["The next sync can make a new project for the record."];
   if (step.kind !== "link" && step.kind !== "link project") return [];
@@ -614,12 +635,18 @@ function sayStep(
     ...(holder
       ? [`It belonged to another project, ${STATES[holder.state]}.`]
       : []),
-    ...(isClosedStatus(linked.status)
+    ...(isClosedStatus(linked.status) && !isChangedByRound(check, linked)
       ? ["The record is closed, so only the link is written."]
       : []),
     ...describeIgnoreList(linked, check),
     ...(check.leftOut.length ? ["In the trial, Things stays as it is."] : []),
   ];
+}
+
+function isChangedByRound({ changes }: Effects, { status }: RecordRef) {
+  return changes.some(
+    ({ round }) => round && (round.hasNewGoal || round.status !== status),
+  );
 }
 
 export function sayConfirm(
@@ -661,7 +688,7 @@ export function sayOutcome(
   const { proposal } = outcome.choice.choice;
   switch (answer.kind) {
     case "link":
-      return `linked to record ${answer.candidate.record.id}`;
+      return `linked to record ${answer.candidate.record.id}${sayRoundChange(answer, outcome)}`;
     case "link project":
       return `it is ${quote(answer.project.title)}`;
     case "create":
@@ -683,6 +710,19 @@ export function sayOutcome(
     case "none of them":
       return "none of the projects";
   }
+}
+
+function sayRoundChange(
+  { listed = [] }: Answer,
+  { changed }: Outcome & { kind: "settled" },
+): string {
+  const round = [...changed.sure, ...listed].find((one) => one.round)?.round;
+  if (!round) return "";
+  const { before, status, hasNewGoal } = round;
+  return [
+    ...(status === before.status ? [] : [`, Status is ${quote(status ?? "")}`]),
+    ...(hasNewGoal ? [", with the note of this round as its Goal"] : []),
+  ].join("");
 }
 
 export function sayNotice(outcome: Outcome): string | null {

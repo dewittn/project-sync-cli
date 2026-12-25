@@ -1,9 +1,12 @@
+export type RoundOf = { of: string; createdAt: string; closedAt?: string };
+
 export type OpenProject = {
   id: string;
   title: string;
   notes: string;
   area: string | null;
   tags: string[];
+  round?: RoundOf;
 };
 
 export type ClosedProject = OpenProject & {
@@ -15,6 +18,7 @@ export type SetAsideProject = {
   id: string;
   title: string;
   reason: "repeating" | "trashed";
+  round?: RoundOf;
 };
 
 export type ThingsProjects = {

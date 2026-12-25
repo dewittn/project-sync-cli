@@ -4,10 +4,15 @@ import { normalizeTitle } from "./texts.ts";
 
 export const NEW_RECORD_STATUS = "Potential Projects";
 const ANYTIME_STATUSES = ["1) Boulders", "2) Stones", "3) Pebbles"];
+const ENDED_STATUS = /^(completed|cancell?ed)\b/;
 const CLOSED_STATUS = /^(completed|cancell?ed|on hold)\b/;
 
 export function isClosedStatus(status: string | null): boolean {
   return status !== null && CLOSED_STATUS.test(normalizeTitle(status));
+}
+
+export function isEndedStatus(status: string | null): boolean {
+  return status !== null && ENDED_STATUS.test(normalizeTitle(status));
 }
 
 export function completedStatus(closedOn: string): string {

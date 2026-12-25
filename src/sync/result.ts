@@ -6,6 +6,7 @@ import type {
   ProjectRef,
   RecordId,
   RecordRef,
+  RoundChange,
 } from "../planning/plan.ts";
 
 export type Values = Record<string, unknown>;
@@ -19,6 +20,8 @@ export type Change = {
   old: Values;
   new: Values;
   why: string;
+  round?: RoundChange;
+  isUnconfirmed?: true;
 };
 
 export type MergeIssue = Extract<Issue, { kind: "notes_merged" }>;

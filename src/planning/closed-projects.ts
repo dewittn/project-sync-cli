@@ -2,8 +2,15 @@ import type { ClosedProject, ThingsProjects } from "../things/projects.ts";
 import type { IgnoreList } from "./input.ts";
 import { raiseIssue } from "./issues.ts";
 import type { MappedFields } from "./mapping.ts";
-import type { GoneProjectEntry, IgnoredEntry, Issue } from "./plan.ts";
+import type {
+  GoneProjectEntry,
+  IgnoredEntry,
+  Issue,
+  RecordRef,
+  RoundChange,
+} from "./plan.ts";
 import type { SyncRecord } from "./records.ts";
+import { isClosedRound, type Rounds } from "./rounds.ts";
 import { completedStatus } from "./status.ts";
 
 type Outcome = {
@@ -25,6 +32,7 @@ export function reviewClosedProjects(
   things: ThingsProjects,
   ignored: IgnoreList,
   fields: MappedFields,
+  rounds: Rounds,
 ): Outcome {
   const open = new Set(things.open.map(({ id }) => id));
   const closed = new Map(things.closed.map((project) => [project.id, project]));
@@ -36,10 +44,14 @@ export function reviewClosedProjects(
   for (const record of records) {
     const { projectId, ref, isClosed } = record;
     if (!projectId || isClosed || open.has(projectId)) continue;
+    const isIgnored =
+      ignoredProjects.has(projectId) || ignoredRecords.has(String(ref.id));
+    const current = rounds.currentFor(projectId);
+    if (current && !(isIgnored && isClosedRound(current))) continue;
     const project = closed.get(projectId);
     const aside = setAside.get(projectId);
     const title = project?.title ?? aside?.title ?? null;
-    if (ignoredProjects.has(projectId) || ignoredRecords.has(String(ref.id))) {
+    if (isIgnored) {
       outcome.ignored.push({
         project: title === null ? null : { id: projectId, title },
         record: ref,
@@ -48,29 +60,35 @@ export function reviewClosedProjects(
       continue;
     }
     if (project?.state === "completed") {
-      outcome.issues.push(proposeStatus(project, record, fields));
+      outcome.issues.push(completedIssue(project, record, fields));
       continue;
     }
     const state = project ? "canceled" : (aside?.reason ?? "missing");
-    outcome.goneProjects.push({
-      projectId,
-      projectTitle: title,
-      state,
-      record: ref,
-      why: WHY_GONE[state],
-    });
+    outcome.goneProjects.push(toGoneEntry(projectId, title, state, ref));
   }
   return outcome;
 }
 
-function proposeStatus(
+export function toGoneEntry(
+  projectId: string,
+  projectTitle: string | null,
+  state: GoneProjectEntry["state"],
+  record: RecordRef,
+): GoneProjectEntry {
+  return { projectId, projectTitle, state, record, why: WHY_GONE[state] };
+}
+
+export function completedIssue(
   { id, title, closedOn }: ClosedProject,
   { ref, held }: SyncRecord,
   { status }: MappedFields,
+  ofRound?: { why: string; round: RoundChange },
 ): Issue {
   const proposed = completedStatus(closedOn);
   const hasOption = status.options?.includes(proposed);
-  const why = `Things marks the project completed on ${closedOn}, and its record is still active.`;
+  const why = ofRound
+    ? `Things marks the round completed on ${closedOn}. ${ofRound.why}`
+    : `Things marks the project completed on ${closedOn}, and its record is still active.`;
   return raiseIssue({
     kind: "project_completed",
     project: { id, title },
@@ -88,5 +106,6 @@ function proposeStatus(
           why: "The year the project was completed.",
         }
       : null,
+    ...(ofRound ? { round: ofRound.round } : {}),
   });
 }

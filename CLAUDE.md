@@ -111,6 +111,8 @@ sent: `FindItems`, and `CreateOrUpdateItems` for the tags or the notes of one
 project, or for one new project. All changes go through `#change` in
 `src/things/project-writer.ts`.
 
+- A round has `repeating-id`. The read needs its `creation-date` too, and stops
+  when either has the wrong type.
 - An answer leaves out fields that are false or empty, so a renamed field looks
   like an empty one. The read stops when no project at all has a title,
   notes, tags or an area. One project without a title gets an empty one.
@@ -150,6 +152,43 @@ fields.
 - `src/planning/similarity.ts` scores titles. Numbers that differ make two
   projects. A question too many is cheap and a duplicate is not, so the
   threshold is 0.4. The table of cases in its test shows what falls where.
+
+## Repeating projects
+
+Things makes a new project, a round, for each repeat. `src/planning/rounds.ts`
+knows the rounds by `repeating-id`, never by title, and all of them share one
+record. It belongs to the latest round that is not in the Trash, open or closed.
+`round-changes.ts` decides what that round does to it, in one write.
+
+- A record that carries the UUID of any round carries the latest one's. Compare
+  with `Rounds.keyOf` or `sameProjectIn`, not by the UUIDs.
+- The end of a round is written once for each completion, which is known by the
+  round and its `closedAt`. The change in `journal.jsonl` holds `round` before the
+  write, and a `round` line keeps what a sync saw without writing. The line
+  about an end says that it may be a repeat only when nothing is remembered about
+  the round, or an unclear end. A card that moved is no reason: that is normal.
+- A write without a clear answer proves nothing. With the old Status the end is
+  written again. With one that is neither old nor new, `findEnd` says `unknown` and
+  the question for a completed project is raised.
+- `Rounds.goBack` undoes the journal's changes for a record whose round is gone,
+  until it reaches a round that exists. It stops giving back the Status at the
+  first change whose Status the record no longer had.
+- A Goal is replaced only when a round of the same repeating project had the
+  record, that round is in this read with a note, and the Goal is that note or what
+  the last sync left on both sides. Otherwise the two are merged as usual.
+- `foreseeLink` tells a question what a link would change. It uses `decideRound`,
+  so the question and the write can't differ.
+- The agent can't ignore a completed round: that would ignore all later ones.
+- A merge question ends for good when its record leaves that round.
+- Correcting the missing option writes the whole new round, not the Status alone.
+- When a record moves, older texts remembered for it and that project don't count.
+- An ignored round widens the ignore list to all its rounds, in `readRounds`.
+  Rounds that are gone from Things are known from the journal.
+- Without a round in Things no key, line or text about rounds may appear.
+- `newRoundStatus` is only in `config.json`.
+- After a change here, `any-rounds.test.ts` in both folders,
+  `round-histories.test.ts`, `round-ends.test.ts` and `killed-round.test.ts`
+  matter most.
 
 ## A sync
 

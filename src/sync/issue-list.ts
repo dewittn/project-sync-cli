@@ -1,31 +1,40 @@
 import type { Table } from "../nocodb/table.ts";
+import { sameProjectIn } from "../planning/choice.ts";
 import type { RecordId } from "../planning/plan.ts";
+import { cleanText } from "../planning/texts.ts";
 import type { Decisions } from "./decisions.ts";
 import { pairOf } from "./merges.ts";
-import type { SyncParts } from "./pass.ts";
+import type { Prepared, SyncParts } from "./pass.ts";
 import type { SyncIssue, SyncResult } from "./result.ts";
 import type { RunScope } from "./run-records.ts";
-import { isMerge, type Snapshot } from "./tasks.ts";
+import { findRecord, isMerge, type Snapshot } from "./tasks.ts";
+import { isSameId, textOf } from "./values.ts";
 
 export function listIssues(
   { records, decisions }: SyncParts,
+  prepared: Prepared,
   exists: ReturnType<typeof existsIn>,
   raised: SyncIssue[],
   isDryRun: boolean,
 ): SyncIssue[] {
-  const { ignored, reviewedMerges } = decisions;
+  const { reviewedMerges } = decisions;
+  const { ignored } = prepared;
   const planned = isDryRun ? raised.filter(isMerge) : [];
   const plannedPairs = new Set(planned.map(pairOf));
   const waiting = records.merges
     .latest()
-    .filter(({ id }) => !reviewedMerges.has(id))
+    .filter(
+      (merge) =>
+        !reviewedMerges.has(merge.id) && !records.rounds.hasLeftSince(merge),
+    )
     .map(({ issue }) => issue)
     .filter((issue) => !plannedPairs.has(pairOf(issue)))
     .filter(
       ({ project, record }) =>
         !ignored.projects.includes(project.id) &&
         exists.projectOutsideTrash(project.id) &&
-        exists.record(record?.id),
+        exists.record(record?.id) &&
+        !isWithAnotherRound(prepared, project.id, record?.id),
     );
   const others = raised.filter(
     (issue) =>
@@ -35,6 +44,20 @@ export function listIssues(
         !ignored.projects.includes(issue.project.id)),
   );
   return [...others, ...planned, ...waiting];
+}
+
+function isWithAnotherRound(
+  { input, tools, plan }: Prepared,
+  projectId: string,
+  recordId: RecordId | undefined,
+): boolean {
+  const row = findRecord(tools, recordId);
+  const next = plan.projects.find(
+    ({ record, round }) => round && isSameId(record?.id, recordId),
+  );
+  const carried =
+    next?.project.id ?? cleanText(textOf(row?.[tools.fields.id.title]));
+  return carried !== projectId && sameProjectIn(input)(carried, projectId);
 }
 
 export function concerns(

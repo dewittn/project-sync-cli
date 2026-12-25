@@ -4,6 +4,7 @@ import type {
   Plan,
   ProjectDecision,
   RecordId,
+  RoundChange,
   Texts,
 } from "../../src/planning/plan.ts";
 
@@ -15,18 +16,27 @@ export function applyPlan(
   plan: Plan,
   saveNote: SaveText = (text) => text,
   isLinkWritten: (created: NewThingsProject) => boolean = () => true,
+  isRoundConfirmed: (decision: ProjectDecision) => boolean = () => true,
 ): PlanningInput {
   const next = structuredClone(input);
   const { primaryKey } = next.table;
   const findRow = (id: RecordId) =>
     next.records.find((row) => row[primaryKey] === id)!;
 
+  rememberRounds(next, plan);
   for (const decision of plan.projects) {
     const row = decision.record ? findRow(decision.record.id) : addRow(next);
     if (decision.recordChanges.length) writeFields(next, row, decision);
     changeProject(next, decision, saveNote);
     const { id } = decision.project;
+    forgetMoved(next, decision, row[primaryKey] as RecordId);
     remember(next, id, row, decision.texts);
+    rememberChange(
+      next,
+      decision,
+      row[primaryKey] as RecordId,
+      isRoundConfirmed(decision),
+    );
   }
   for (const created of plan.newThingsProjects) {
     const projectId = createProject(next, created, saveNote);
@@ -46,6 +56,67 @@ export function applyPlan(
     records.push(row);
     return row;
   }
+}
+
+function rememberRounds(
+  input: PlanningInput,
+  { roundsToRemember = [] }: Plan,
+): void {
+  if (!roundsToRemember.length) return;
+  input.knownRounds = [
+    ...(input.knownRounds ?? []),
+    ...roundsToRemember.map(({ projectId, of, recordId, endedAt }) => ({
+      projectId,
+      repeating: of,
+      recordId,
+      end: endedAt ? ("written" as const) : null,
+      endedAt,
+      move: null,
+    })),
+  ];
+}
+
+function forgetMoved(
+  input: PlanningInput,
+  { project, recordChanges, round }: ProjectDecision,
+  recordId: RecordId,
+): void {
+  const isMoved = recordChanges.some(({ property }) => property === "id");
+  if (!round?.before.projectId || !isMoved) return;
+  input.lastSynced = input.lastSynced.filter(
+    (one) => one.projectId !== project.id || one.recordId !== recordId,
+  );
+}
+
+function rememberChange(
+  input: PlanningInput,
+  { project, recordChanges, round }: ProjectDecision,
+  recordId: RecordId,
+  isConfirmed: boolean,
+): void {
+  if (!round || !recordChanges.length) return;
+  noteRound(input, project.id, round, recordId, isConfirmed);
+}
+
+export function noteRound(
+  input: PlanningInput,
+  projectId: string,
+  { of: repeating, before, status, endedAt }: RoundChange,
+  recordId: RecordId,
+  isConfirmed: boolean,
+): void {
+  const end = isConfirmed ? "written" : "unclear";
+  input.knownRounds = [
+    ...(input.knownRounds ?? []),
+    {
+      projectId,
+      repeating,
+      recordId,
+      end: endedAt ? end : null,
+      endedAt,
+      move: { before, status },
+    },
+  ];
 }
 
 function writeFields(
@@ -106,7 +177,8 @@ function remember(
 ): void {
   if (!planned) return;
   const recordId = row[input.table.primaryKey] as RecordId;
-  const { notes } = input.things.open.find(({ id }) => id === projectId)!;
+  const { open, closed } = input.things;
+  const { notes } = [...open, ...closed].find(({ id }) => id === projectId)!;
   const [goalField = ""] =
     Object.entries(input.fieldMappings).find(([, to]) => to === "notes") ?? [];
   input.lastSynced = [

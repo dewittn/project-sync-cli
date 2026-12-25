@@ -4,12 +4,15 @@ import type {
   ProjectRef,
   RecordId,
 } from "../planning/plan.ts";
+import { sameProjectIn } from "../planning/choice.ts";
 import { keepsItsRecord } from "../planning/matching.ts";
+import { foreseeLink } from "../planning/round-changes.ts";
+import { readRounds } from "../planning/rounds.ts";
 import { readRecords } from "../planning/records.ts";
 import { scoreSimilarity } from "../planning/similarity.ts";
 import type { Prepared } from "./pass.ts";
 import {
-  carriersOf,
+  carriersOfRounds,
   describeFacts,
   hash,
   type Queue,
@@ -30,7 +33,9 @@ export function findCandidate(
   const records = readRecords(input, tools.fields);
   const found = records.find(({ ref }) => isSameId(ref.id, recordId));
   if (!found) return undefined;
-  const carriers = carriersOf(prepared, project.id);
+  const carriers = carriersOfRounds(prepared, project.id);
+  const { newRoundStatus, lastSynced } = input;
+  const { rounds } = readRounds(input);
   const holder = findHolder(prepared, project.id, found);
   return {
     record: found.ref,
@@ -42,6 +47,12 @@ export function findCandidate(
     clears: records
       .map(({ ref }) => ref)
       .filter(({ id }) => !isSameId(id, recordId) && carriers.includes(id)),
+    ...foreseeLink(rounds.currentFor(project.id), found, {
+      rounds,
+      fields: tools.fields,
+      lastSynced,
+      newRoundStatus,
+    }),
   };
 }
 
@@ -96,19 +107,20 @@ function withPick(
 }
 
 function findHolder(
-  { plan, tools }: Prepared,
+  { plan, tools, input }: Prepared,
   projectId: string,
   { ref, projectId: carried }: ReturnType<typeof readRecords>[number],
 ): Holder | null {
-  if (carried === projectId) return null;
+  if (carried && sameProjectIn(input)(carried, projectId)) return null;
   const wanted = plan.projects.find(
     ({ decision, record, project }) =>
       decision === "link" &&
       isSameId(record?.id, ref.id) &&
       project.id !== projectId,
   );
-  const holder = carried || wanted?.project.id;
-  if (!holder) return null;
+  const named = carried || wanted?.project.id;
+  if (!named) return null;
+  const holder = readRounds(input).rounds.currentFor(named)?.id ?? named;
   const { state = "missing" } = findProject(tools.snapshot, holder) ?? {};
   return { projectId: holder, state };
 }

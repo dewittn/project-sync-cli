@@ -11,6 +11,7 @@ import {
 import { inTrial, type RecordFile } from "../home/files.ts";
 import { JsonLines, type RecordsHome } from "./json-lines.ts";
 import { type MergeEntry, Merges } from "./merges.ts";
+import { RoundMemory, type RoundNews } from "./round-memory.ts";
 import type { DoneBefore } from "./pass.ts";
 import type {
   AlsoChanged,
@@ -64,6 +65,7 @@ export type LastRun = RunScope & {
   report: PlanReport | null;
   unknownDecisions: string[];
   failures: WriteFailedIssue[];
+  rounds: RoundNews[];
 } & Listing;
 
 export type CreatedItem = Pick<
@@ -77,6 +79,7 @@ export type Session = {
   choices: EndedChoice[];
   created: CreatedItem[];
   leftOut: Change[];
+  rounds: RoundNews[];
   alsoChanged: AlsoChanged[];
   stoppedChoices: string[];
   notWritten: SyncIssue[];
@@ -96,6 +99,7 @@ export class RunRecords {
   readonly journal: Journal;
   readonly merges: Merges;
   readonly choices: Choices;
+  readonly rounds: RoundMemory;
   readonly ids: IssueIds;
   readonly isTrial: boolean;
   readonly #files: Files;
@@ -114,6 +118,7 @@ export class RunRecords {
     this.journal = new Journal(files.journal, table);
     this.merges = new Merges(files.merges, table);
     this.choices = new Choices(files.journal, table);
+    this.rounds = new RoundMemory(files.journal, table);
     this.ids = new IssueIds(files.ids, table, isTrial ? "t" : "i");
   }
 
@@ -138,7 +143,10 @@ export class RunRecords {
   syncedTexts(): SyncedTexts[] {
     const latest = new Map(
       this.#files.texts.entries
-        .filter(({ table }) => table === this.#table)
+        .filter(
+          (entry) =>
+            entry.table === this.#table && !this.rounds.hasMovedSince(entry),
+        )
         .map((entry) => [pairKey(entry), entry]),
     );
     return [...latest.values()].map(({ projectId, recordId, note, goal }) => ({
@@ -182,6 +190,7 @@ export class RunRecords {
           : [],
       ),
       leftOut: this.journal.leftOutIn(runs),
+      rounds: this.rounds.newsIn(runs),
       alsoChanged: ends.flatMap((entry) =>
         "alsoChanged" in entry ? (entry.alsoChanged ?? []) : [],
       ),
@@ -229,6 +238,7 @@ export class RunRecords {
         .filter((entry) => entry.runId === runId)
         .map(({ issue }) => issue)
         .filter((issue) => issue.kind === "write_failed"),
+      rounds: this.rounds.newsIn(new Set([runId])),
       ...this.#listOpen(),
     };
   }

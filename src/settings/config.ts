@@ -15,6 +15,7 @@ export type Config = {
   fieldMappings: FieldMappings;
   similarityThreshold?: number;
   maxNewThingsProjects?: number;
+  newRoundStatus?: string;
   decisionsFolder?: string;
   trial?: boolean;
   otherKeys: Record<string, unknown>;
@@ -43,6 +44,7 @@ export async function loadConfigIfAny(home: Home): Promise<Config | undefined> {
     fieldMappings = {},
     similarityThreshold,
     maxNewThingsProjects,
+    newRoundStatus,
     decisionsFolder,
     trial,
     ...rest
@@ -66,6 +68,11 @@ export async function loadConfigIfAny(home: Home): Promise<Config | undefined> {
     );
   if (!isOptional(maxNewThingsProjects, isCount))
     throw unusable(home, '"maxNewThingsProjects" is not a whole number');
+  if (
+    newRoundStatus !== undefined &&
+    (typeof newRoundStatus !== "string" || newRoundStatus.trim() === "")
+  )
+    throw unusable(home, '"newRoundStatus" is not the name of a status');
   if (trial !== undefined && typeof trial !== "boolean")
     throw unusable(home, '"trial" is not true or false');
 
@@ -77,6 +84,7 @@ export async function loadConfigIfAny(home: Home): Promise<Config | undefined> {
     fieldMappings,
     similarityThreshold,
     maxNewThingsProjects,
+    newRoundStatus,
     decisionsFolder: decisionsFolder as string | undefined,
     trial,
     otherKeys: Object.fromEntries(

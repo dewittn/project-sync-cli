@@ -1,5 +1,5 @@
 import type { OpenProject } from "../things/projects.ts";
-import { holdsMany, type TableField } from "./input.ts";
+import { holdsMany, type SyncedTexts, type TableField } from "./input.ts";
 import { raiseIssue } from "./issues.ts";
 import type { MappedFields } from "./mapping.ts";
 import type {
@@ -14,7 +14,7 @@ import type { SyncRecord } from "./records.ts";
 import { NEW_RECORD_STATUS, planTags } from "./status.ts";
 import { agreeOnText, cleanText, isSameText } from "./texts.ts";
 
-type Changes = Pick<
+export type Changes = Pick<
   ProjectDecision,
   "recordChanges" | "note" | "tags" | "texts"
 >;
@@ -37,11 +37,14 @@ export function planChanges(
   record: SyncRecord | null,
   fields: MappedFields,
   lastSynced?: Texts,
+  whyNoteReplaces?: string,
 ): { changes: Changes; issues: Issue[] } {
   const parts: PartialChanges[] = [
     planTitle(project, record, fields.title),
     planLink(project, record, fields.id),
-    fields.notes ? planTexts(project, record, fields.notes, lastSynced) : {},
+    fields.notes
+      ? planTexts(project, record, fields.notes, lastSynced, whyNoteReplaces)
+      : {},
     fields.area ? planArea(project, record, fields.area) : {},
     record ? {} : planNewStatus(fields.status),
   ];
@@ -95,10 +98,15 @@ function planTexts(
   record: SyncRecord | null,
   field: TableField,
   lastSynced?: Texts,
+  whyNoteReplaces?: string,
 ): PartialChanges {
   const goal = record?.held.notes ?? "";
   const held = { note: project.notes, goal };
-  const agreed = agreeOnText(held, lastSynced);
+  const ownNote = cleanText(project.notes);
+  const agreed =
+    whyNoteReplaces && ownNote
+      ? { text: ownNote, why: whyNoteReplaces, isMerged: false }
+      : agreeOnText(held, lastSynced);
   if (!agreed) return { texts: held };
   const { text, why, isMerged } = agreed;
   const merge = isMerged
@@ -184,4 +192,20 @@ function write(
   const to = cleanText(value);
   if (isSameText(from ?? "", to)) return {};
   return { recordChanges: [{ field, property, from, to, why }] };
+}
+
+export function findSyncedTexts(
+  lastSynced: SyncedTexts[],
+  project: OpenProject,
+  { ref }: SyncRecord,
+): Texts | undefined {
+  const [first, ...others] = lastSynced.filter(
+    ({ projectId, recordId }) =>
+      projectId === project.id && String(recordId) === String(ref.id),
+  );
+  const isCertain = others.every(
+    ({ note, goal }) =>
+      isSameText(note, first!.note) && isSameText(goal, first!.goal),
+  );
+  return isCertain ? first : undefined;
 }

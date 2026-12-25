@@ -60,6 +60,7 @@ async function sync(
   const exists = existsIn(snapshot, parts.table);
   const listed = listIssues(
     parts,
+    prepared,
     exists,
     [...plan.issues, ...recovery.issues, ...failures],
     !run,
@@ -108,6 +109,9 @@ function narrowReport(
 ): PlanReport {
   if (onlyProject === null) return report;
   const { closedRecords, goneProjects, differentTexts, ignored } = report;
+  const earlierRounds = report.earlierRounds?.filter(
+    ({ project }) => project.id === onlyProject,
+  );
   return {
     closedRecords: closedRecords.filter(
       ({ project }) => project.id === onlyProject,
@@ -120,5 +124,6 @@ function narrowReport(
       ({ project }) => project.id === onlyProject,
     ),
     ignored: ignored.filter(({ project }) => project?.id === onlyProject),
+    ...(earlierRounds?.length ? { earlierRounds } : {}),
   };
 }

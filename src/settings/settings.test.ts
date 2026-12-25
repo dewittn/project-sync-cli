@@ -57,14 +57,23 @@ test("a setting that holds the token stops every command, wherever it comes from
       resolveSettings(flags, {}, { ...CONFIG, decisionsFolder: `/${token}` }),
     "decisions folder",
   );
+  refused(
+    () => resolveSettings(flags, {}, { ...CONFIG, newRoundStatus: token }),
+    "newRoundStatus",
+  );
 });
 
 test("the limits of a sync come from the file, or else have defaults", () => {
   expect(resolveSettings({}, {}, CONFIG)).toMatchObject({
     similarityThreshold: 0.4,
     maxNewThingsProjects: 5,
+    newRoundStatus: "On Deck",
   });
-  const chosen = { similarityThreshold: 0.8, maxNewThingsProjects: 0 };
+  const chosen = {
+    similarityThreshold: 0.8,
+    maxNewThingsProjects: 0,
+    newRoundStatus: "Next up",
+  };
   expect(resolveSettings({}, {}, { ...CONFIG, ...chosen })).toMatchObject(
     chosen,
   );

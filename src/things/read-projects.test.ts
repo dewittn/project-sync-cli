@@ -251,3 +251,49 @@ test("a server that stops between two pages gives no partial list", async () => 
     await things.close();
   }
 });
+
+const TEMPLATE_ID = "RndTempLateqWeRtYuPaS1";
+const CREATED = "2026-04-01T06:00:00Z";
+const ROUND = { of: TEMPLATE_ID, createdAt: "2026-04-01T06:00:00.000Z" };
+
+test("A round of a repeating project: it is in the open or the closed list, or apart when trashed, with the id of the repeating project and the time it was created", async () => {
+  const cases = ["in Someday", "completed", "trashed"];
+  const { open, closed, setAside } = await readWith((data) => {
+    for (const name of cases)
+      Object.assign(itemOfCase(data, name).attributes, {
+        "repeating-id": TEMPLATE_ID,
+        "creation-date": CREATED,
+      });
+  });
+  for (const list of [open, closed, setAside])
+    expect(list.filter(({ round }) => round)).toMatchObject([{ round: ROUND }]);
+});
+
+test("a repeating project is no round, and neither is a project with an empty repeating-id", async () => {
+  const { open, setAside } = await readWith((data) => {
+    itemOfCase(data, "repeating").attributes["repeating-id"] = TEMPLATE_ID;
+    itemOfCase(data, "in Someday").attributes["repeating-id"] = "";
+  });
+  for (const one of [...open, ...setAside])
+    expect(one).not.toHaveProperty("round");
+});
+
+test.each([
+  ["repeating-id", 12],
+  ["repeating-id", ["a"]],
+  ["creation-date", 1_775_023_200],
+  ["creation-date", "last week"],
+  ["creation-date", undefined],
+])(
+  "a round whose %p is %p stops the read with a message",
+  async (field, value) => {
+    const read = readWith((data) =>
+      Object.assign(itemOfCase(data, "in Someday").attributes, {
+        "repeating-id": TEMPLATE_ID,
+        "creation-date": CREATED,
+        [field]: value,
+      }),
+    );
+    await expect(read).rejects.toThrow(field);
+  },
+);

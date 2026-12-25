@@ -169,6 +169,7 @@ export async function withBothSides<T>(
   work: (parts: SyncParts) => Promise<T>,
 ): Promise<T> {
   const { fieldMappings, similarityThreshold, maxNewThingsProjects } = settings;
+  const { newRoundStatus } = settings;
   const table = await reading("NocoDB", () => session.openTable(settings));
   checkTable(table.title, settings);
   const holdsPiece =
@@ -186,6 +187,7 @@ export async function withBothSides<T>(
       decisions,
       fieldMappings,
       limits: { similarityThreshold, maxNewThingsProjects },
+      newRoundStatus,
       ...(session.mode.isAgent ? { isSecret: isSecretFor(settings) } : {}),
     });
   } finally {

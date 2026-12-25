@@ -8,6 +8,8 @@ export type ThingsProject = {
   tags?: TagName[];
   completionDate?: string;
   repeats?: boolean;
+  roundOf?: string;
+  createdOn?: string;
   trashed?: boolean;
 };
 
@@ -242,6 +244,115 @@ export const THINGS_CASES: ThingsCase[] = [
       status: "open",
       when: "anytime",
     },
+  },
+];
+
+const ROUND = {
+  title: "Oil the garden gate",
+  status: "open",
+  when: "anytime",
+  area: "Personal",
+  roundOf: "RndTempLateqWeRtYuPaS1",
+} as const;
+const TEMPLATE: ThingsProject = {
+  id: ROUND.roundOf,
+  title: ROUND.title,
+  status: "open",
+  area: "Personal",
+  repeats: true,
+};
+const MARCH: ThingsProject = {
+  ...ROUND,
+  id: "RndMarchqWeRtYuPaSdFg2",
+  status: "completed",
+  notes: "Two drops.",
+  createdOn: "2026-03-01T06:00:00Z",
+  completionDate: "2026-03-09T10:00:00Z",
+};
+const APRIL: ThingsProject = {
+  ...ROUND,
+  id: "RndApriLqWeRtYuPaSdFg3",
+  notes: "Three drops.",
+  createdOn: "2026-04-01T06:00:00Z",
+};
+const RECORD_OF_MARCH: NocoRecord = {
+  "Project Name": ROUND.title,
+  Goal: MARCH.notes,
+  Area: "Personal",
+  Status: "Completed: 2026",
+  "Things UUID": MARCH.id,
+};
+
+export const ROUND_SCENARIOS: (Scenario & { status: string | null })[] = [
+  {
+    name: "a round without a record",
+    things: [TEMPLATE, APRIL],
+    records: [],
+    expected: "create record",
+    status: "Potential Projects",
+  },
+  {
+    name: "a new round after a completed one",
+    things: [TEMPLATE, MARCH, APRIL],
+    records: [RECORD_OF_MARCH],
+    expected: "update",
+    status: "On Deck",
+  },
+  {
+    name: "a new round of a repeating project that is gone",
+    things: [MARCH, APRIL],
+    records: [RECORD_OF_MARCH],
+    expected: "update",
+    status: "On Deck",
+  },
+  {
+    name: "a new round of a repeating project in the Trash",
+    things: [{ ...TEMPLATE, trashed: true }, MARCH, APRIL],
+    records: [RECORD_OF_MARCH],
+    expected: "update",
+    status: "On Deck",
+  },
+  {
+    name: "two open rounds",
+    things: [
+      TEMPLATE,
+      { ...MARCH, status: "open", completionDate: undefined },
+      APRIL,
+    ],
+    records: [{ ...RECORD_OF_MARCH, Status: "2) Stones" }],
+    expected: "update",
+    status: "2) Stones",
+  },
+  {
+    name: "a completed round and no new one",
+    things: [TEMPLATE, MARCH],
+    records: [{ ...RECORD_OF_MARCH, Status: "On Deck" }],
+    expected: "update",
+    status: "Completed: 2026",
+  },
+  {
+    name: "a canceled round and no new one",
+    things: [TEMPLATE, { ...MARCH, status: "canceled" }],
+    records: [{ ...RECORD_OF_MARCH, Status: "On Deck" }],
+    expected: "leave alone",
+    status: "On Deck",
+  },
+  {
+    name: "a deleted round and the one before it",
+    things: [TEMPLATE, MARCH, { ...APRIL, trashed: true }],
+    records: [
+      { ...RECORD_OF_MARCH, Status: "On Deck", "Things UUID": APRIL.id },
+    ],
+    expected: "update",
+    status: "Completed: 2026",
+  },
+  {
+    name: "a closed record that was never linked",
+    things: [TEMPLATE, MARCH, APRIL],
+    records: [{ ...RECORD_OF_MARCH, "Things UUID": undefined }],
+    expected: "update",
+    alsoRaises: ["notes_merged"],
+    status: "On Deck",
   },
 ];
 

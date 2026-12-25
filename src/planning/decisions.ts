@@ -1,12 +1,16 @@
 import type { OpenProject } from "../things/projects.ts";
-import { NO_CHANGES, planChanges, untitledIssue } from "./changes.ts";
-import type { SyncedTexts } from "./input.ts";
+import {
+  findSyncedTexts,
+  NO_CHANGES,
+  planChanges,
+  untitledIssue,
+} from "./changes.ts";
 import { raiseIssue } from "./issues.ts";
 import type { MappedFields } from "./mapping.ts";
 import type { Match } from "./matching.ts";
 import type { Issue, ProjectDecision, Texts } from "./plan.ts";
 import type { SyncRecord } from "./records.ts";
-import { isSameText } from "./texts.ts";
+import { decideRound, type RoundTools, takesRound } from "./round-changes.ts";
 
 export type Decided = { decision: ProjectDecision; issues: Issue[] };
 
@@ -18,12 +22,15 @@ const WHY_WRITTEN = {
   link: "It is the only record with this title, it has no UUID, and no other project wants it.",
 };
 
+const EARLIER_ROUND =
+  "A later round of the same repeating project was made, and the record goes with that one.";
+
 export function decide(
   project: OpenProject,
   match: Match,
-  fields: MappedFields,
-  lastSynced: SyncedTexts[],
+  tools: RoundTools,
 ): Decided {
+  const { fields, lastSynced, rounds } = tools;
   switch (match.decision) {
     case "ignored":
       return withoutChanges(
@@ -48,10 +55,20 @@ export function decide(
         ...withoutChanges(project, "issue", match.why),
         issues: [raiseUnsureMatch(project, match)],
       };
+    case "earlier round":
+      return withoutChanges(project, "leave alone", EARLIER_ROUND);
     case "create":
-      return withChanges(project, "create", null, fields);
+      return withRound(
+        withChanges(project, "create", null, fields),
+        rounds.repeatingOf(project.id),
+      );
     case "link":
     case "update":
+      if (
+        rounds.repeatingOf(project.id) !== undefined &&
+        takesRound(project, match.record)
+      )
+        return decideRound(project, match.decision, match.record, tools);
       return withChanges(
         project,
         match.decision,
@@ -99,7 +116,22 @@ function withChanges(
   return { decision: { ...base.decision, ...changes }, issues };
 }
 
-function raiseUnsureMatch(
+function withRound(
+  { decision, issues }: Decided,
+  of: string | undefined,
+): Decided {
+  if (of === undefined) return { decision, issues };
+  const round = {
+    of,
+    state: "open" as const,
+    endedAt: null,
+    before: { projectId: "", status: null },
+    status: null,
+  };
+  return { decision: { ...decision, round }, issues };
+}
+
+export function raiseUnsureMatch(
   { id, title }: OpenProject,
   { kind, why, candidates, otherProjects }: UnsureMatch,
 ): Issue {
@@ -107,20 +139,4 @@ function raiseUnsureMatch(
   return kind === "ambiguous_match"
     ? raiseIssue({ kind, ...about, otherProjects })
     : raiseIssue({ kind, ...about });
-}
-
-function findSyncedTexts(
-  lastSynced: SyncedTexts[],
-  project: OpenProject,
-  { ref }: SyncRecord,
-): Texts | undefined {
-  const [first, ...others] = lastSynced.filter(
-    ({ projectId, recordId }) =>
-      projectId === project.id && String(recordId) === String(ref.id),
-  );
-  const isCertain = others.every(
-    ({ note, goal }) =>
-      isSameText(note, first!.note) && isSameText(goal, first!.goal),
-  );
-  return isCertain ? first : undefined;
 }

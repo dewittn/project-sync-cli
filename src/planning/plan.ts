@@ -15,6 +15,17 @@ export type FieldChange = {
 
 export type Texts = { note: string; goal: string };
 
+export type RoundChange = {
+  of: string;
+  state: "open" | "completed" | "canceled";
+  endedAt: string | null;
+  before: { projectId: string; status: string | null };
+  status: string | null;
+  isBack?: true;
+  hasNewGoal?: true;
+  mayRepeat?: true;
+};
+
 export type NoteChange = { from: string; to: string; why: string };
 
 export type TagChange = {
@@ -36,6 +47,7 @@ export type ProjectDecision = {
   note: NoteChange | null;
   tags: TagChange | null;
   texts: Texts | null;
+  round?: RoundChange;
 };
 
 export type NewThingsProject = {
@@ -67,6 +79,12 @@ export type AnyProject = ProjectRef & { state: ProjectState };
 
 export type Holder = { projectId: string; state: ProjectState | "missing" };
 
+export type LinkOfRound = {
+  status?: string;
+  hasNewGoal?: true;
+  needsOption?: string;
+};
+
 export type Candidate = {
   record: RecordRef;
   score: number;
@@ -74,6 +92,7 @@ export type Candidate = {
   holder: Holder | null;
   canLink: boolean;
   clears: RecordRef[];
+  asRound?: LinkOfRound;
 };
 
 type IssueBase = {
@@ -83,6 +102,7 @@ type IssueBase = {
   why: string;
   candidates: Candidate[];
   allowed: Resolution[];
+  isRound?: true;
 };
 
 export type Issue = IssueBase &
@@ -93,6 +113,7 @@ export type Issue = IssueBase &
         kind: "project_completed";
         completedOn: string;
         proposal: FieldChange | null;
+        round?: RoundChange;
       }
     | { kind: "invalid_value"; property: Property; value: string }
     | { kind: "notes_merged"; note: string; goal: string; merged: string }
@@ -140,12 +161,26 @@ export type IgnoredEntry = {
   why: string;
 };
 
+export type EarlierRoundEntry = {
+  project: ProjectRef;
+  record: RecordRef | null;
+  why: string;
+};
+
+export type RoundToRemember = {
+  projectId: string;
+  of: string;
+  recordId: RecordId | null;
+  endedAt: string | null;
+};
+
 export type PlanReport = {
   closedRecords: ClosedRecordEntry[];
   goneProjects: GoneProjectEntry[];
   heldBack: HeldBackEntry[];
   differentTexts: DifferentTextsEntry[];
   ignored: IgnoredEntry[];
+  earlierRounds?: EarlierRoundEntry[];
 };
 
 export type Plan = {
@@ -153,4 +188,5 @@ export type Plan = {
   newThingsProjects: NewThingsProject[];
   issues: Issue[];
   report: PlanReport;
+  roundsToRemember?: RoundToRemember[];
 };
