@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import {
   type Reaction,
+  RETURN,
+  ScriptedCanvas,
+  typing,
+} from "../../dev/review/scripted-canvas.ts";
+import {
   walkThrough,
   walkUntilKilled,
 } from "../../dev/review/scripted-review.ts";
@@ -9,6 +14,7 @@ import { NAMES, openWorldWithEveryIssue } from "../../dev/sync/every-issue.ts";
 import { KillSwitch } from "../../dev/sync/kill-switch.ts";
 import type { World } from "../../dev/sync/test-sync.ts";
 import type { ChoiceResolution } from "../sync/choices.ts";
+import { BOARD, WORDS } from "./wording.ts";
 
 type Case = {
   name: string;
@@ -19,7 +25,8 @@ type Case = {
   during?: (world: World) => Promise<void>;
 };
 
-const YES = "Yes, link them";
+const YES = BOARD.yes;
+const SEARCH = "Search the other records";
 const IGNORED_LINE = "- 1 | the owner's own words";
 
 const CASES: Case[] = [
@@ -27,13 +34,13 @@ const CASES: Case[] = [
     name: "a record that was searched for",
     resolution: "link",
     about: NAMES.unmatched,
-    script: ["Look for another", "tune", "Low strings", YES],
+    script: [SEARCH, typing("tune"), "record 2", YES],
   },
   {
     name: "a record taken off the ignore list",
     resolution: "link",
     about: NAMES.unmatched,
-    script: ["Look for another", "hull", "on the ignore list", YES],
+    script: [SEARCH, typing("hull"), RETURN, YES],
     before: (world) =>
       (world.decisions = `## Ignored records\n${IGNORED_LINE}\n- 77 | stays\n`),
   },
@@ -53,7 +60,7 @@ const CASES: Case[] = [
     name: "an ignored project",
     resolution: "ignore",
     about: NAMES.unmatched,
-    script: ["Never sync", "Yes, never"],
+    script: ["Never sync", YES],
   },
   {
     name: "a status",
@@ -65,25 +72,25 @@ const CASES: Case[] = [
     name: "a kept text",
     resolution: "keep",
     about: NAMES.merged,
-    script: ["Keep the text"],
+    script: ["Keep both"],
   },
   {
     name: "only the Goal",
     resolution: "text",
     about: NAMES.merged,
-    script: ["only what was in the Goal"],
+    script: ["Only the Goal"],
   },
   {
     name: "a typed text",
     resolution: "text",
     about: NAMES.merged,
-    script: ["Type a new text", "Twelve white swans"],
+    script: ["Type a new text", typing("Twelve white swans"), RETURN],
   },
   {
     name: "an area that was added",
     resolution: "retry",
     about: NAMES.invalid,
-    script: ["I have corrected it"],
+    script: ["It is corrected"],
     during: (world) => world.nocodb.addOption("Area", "Nowhere"),
   },
   {
@@ -97,7 +104,7 @@ const CASES: Case[] = [
     name: "the project of an uncertain creation",
     resolution: "link",
     about: NAMES.unclear,
-    script: ["Cross seven rivers", YES],
+    script: ["Cross seven rivers"],
   },
   {
     name: "none of the projects",
@@ -109,7 +116,7 @@ const CASES: Case[] = [
     name: "an ignored record",
     resolution: "ignore",
     about: NAMES.unclear,
-    script: ["Never make a project", "Yes, never"],
+    script: ["Never make a project", YES],
   },
 ];
 
@@ -121,6 +128,22 @@ async function prepare({ before, resolution, about }: Case): Promise<World> {
   await world.sync();
   await before?.(world);
   return world;
+}
+
+class StopSwitch extends KillSwitch {
+  readonly #point: number;
+  readonly #stop: () => void;
+
+  constructor(point: number, stop: () => void) {
+    super();
+    this.#point = point;
+    this.#stop = stop;
+  }
+
+  override async pass(name: string): Promise<void> {
+    await super.pass(name);
+    if (this.passed.length === this.#point) this.#stop();
+  }
 }
 
 function outcomes(world: World) {
@@ -147,13 +170,13 @@ for (const one of CASES)
           await during(world);
           corrected.add(world);
         },
+        about,
         ...one.script,
       ];
       const complete = await prepare(one);
       const counting = new KillSwitch();
       await walkThrough(complete, scriptFor(complete), {
         kill: counting,
-        about,
       });
       const direct = await describeAll(complete);
       await complete.sync();
@@ -164,18 +187,12 @@ for (const one of CASES)
 
       for (let point = 1; point <= counting.passed.length; point++) {
         const world = await prepare(one);
-        const where = await walkUntilKilled(world, scriptFor(world), {
-          point,
-          about,
-        });
+        const where = await walkUntilKilled(world, scriptFor(world), point);
         const wasSaved = outcomes(world).length > 0;
         const isLeftToSync = !wasSaved && corrected.has(world);
         const { text } = await walkThrough(
           world,
-          wasSaved ? [] : scriptFor(world),
-          {
-            about,
-          },
+          wasSaved || isLeftToSync ? [] : scriptFor(world),
         );
         if (!isLeftToSync)
           expect({ where, ...(await describeAll(world)) }).toEqual({
@@ -197,6 +214,48 @@ for (const one of CASES)
         });
         await world.nocodb.close();
       }
+    },
+    60_000,
+  );
+
+for (const one of CASES)
+  test.concurrent(
+    `Stopped at any point: ${one.name}: an answer that was given is finished, and the summary has it`,
+    async () => {
+      const { about, during, script } = one;
+      const scriptFor = (world: World): Reaction[] => [
+        () => during?.(world),
+        about,
+        ...script,
+      ];
+      const complete = await prepare(one);
+      const counting = new KillSwitch();
+      await walkThrough(complete, scriptFor(complete), { kill: counting });
+      const expected = await describeAll(complete);
+      await complete.nocodb.close();
+
+      let finished = 0;
+      for (let point = 1; point <= counting.passed.length; point++) {
+        const world = await prepare(one);
+        const canvas = new ScriptedCanvas(scriptFor(world));
+        const kill = new StopSwitch(point, () => canvas.stop());
+        const { text, summary } = await walkThrough(world, [], {
+          canvas,
+          kill,
+        });
+        const where = `${point}: ${counting.passed[point - 1]}`;
+        if (text.includes(WORDS.saving)) {
+          finished++;
+          expect({ where, ...(await describeAll(world)) }).toEqual({
+            where,
+            ...expected,
+          });
+          expect(summary).toMatch(/^✓ /m);
+          expect(summary).toContain("1 answer is saved.");
+        } else expect(outcomes(world)).toEqual([]);
+        await world.nocodb.close();
+      }
+      expect(finished).toBeGreaterThan(1);
     },
     60_000,
   );

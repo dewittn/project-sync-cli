@@ -1,10 +1,12 @@
 import { startAnswer } from "../agent/answer.ts";
 import { Failure } from "../failure.ts";
 import { Interruption } from "../home/interruption.ts";
+import type { Canvas, View } from "../prompts/canvas.ts";
+import { span } from "../prompts/styled.ts";
 import { type Screen, Terminal } from "../prompts/terminal.ts";
 import { type InLock, Review } from "../review/review.ts";
-import { walk } from "../review/walk.ts";
-import { WORDS } from "../review/wording.ts";
+import { runReview } from "../review/run-review.ts";
+import { BOARD, WORDS } from "../review/wording.ts";
 import type { Session } from "../session.ts";
 import type { Settings } from "../settings/settings.ts";
 import { describeTrial } from "../trial.ts";
@@ -13,9 +15,9 @@ import { BusyError, isSecretFor, runLocked } from "./locked-run.ts";
 
 const HELP = `Usage: prjsync review [options]
 
-Goes through everything a sync or the agent left open, one question at a time,
-and carries out what you choose. Every answer is saved when you give it, so you
-can stop at any point with q and go on another day.
+Lists everything a sync or the agent left open. Open a question, and each choice
+shows what it would change before you take it. Every answer is saved when you
+give it, so you can stop at any point with q and go on another day.
 
 It needs a terminal. The questions the agent left for you come first.`;
 
@@ -63,12 +65,16 @@ export async function review(
       start: startAnswer,
       work,
     });
-  await walk({
-    review: new Review(inLock, isSecretFor(settings), settings.isTrial),
-    screen,
+  const isSecret = isSecretFor(settings);
+  await runReview({
+    review: new Review(inLock, isSecret, settings.isTrial),
+    canvas: screen.openCanvas(!process.env.NO_COLOR),
+    isTrial: settings.isTrial,
+    hide: (text) => (isSecret(text) ? BOARD.hidden : text),
     decisionsFile: file,
     isBusy: (error) => error instanceof BusyError,
     log: (message) => session.report.logWarning(message),
+    say: (text) => screen.say(text),
   });
 }
 
@@ -85,17 +91,34 @@ function withoutToken(terminal: Terminal, settings: Settings): Screen {
       check(text);
       terminal.say(text);
     },
-    wait(text, ifStopped) {
-      check(text);
-      terminal.wait(text, ifStopped);
-    },
     async pick(question, choices, marked) {
-      check(
-        question,
-        ...choices.flatMap(({ label, detail = "" }) => [label, detail]),
-      );
+      check(question, ...choices.map(({ label }) => label));
       return terminal.pick(question, choices, marked);
     },
-    type: (question) => terminal.type(question),
+    openCanvas: (hasColour) =>
+      withoutSecretRows(terminal.openCanvas(hasColour), isSecret),
+  };
+}
+
+function withoutSecretRows(
+  canvas: Canvas,
+  isSecret: (text: string) => boolean,
+): Canvas {
+  const guard =
+    (view: View): View =>
+    (size) =>
+      view(size).map((row) =>
+        isSecret(row.map(({ text }) => text).join(""))
+          ? [span(BOARD.hidden)]
+          : row,
+      );
+  return {
+    get isStopped() {
+      return canvas.isStopped;
+    },
+    show: (view, ifStopped) => canvas.show(guard(view), guard(ifStopped)),
+    ask: (view, onKey) => canvas.ask(guard(view), onKey),
+    redraw: () => canvas.redraw(),
+    close: () => canvas.close(),
   };
 }

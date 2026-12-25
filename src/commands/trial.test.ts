@@ -159,7 +159,7 @@ test(
         const child = pty.start(["review"]);
         await pty.see("The trial is on");
         await pty.see(cli.nocodb.tableId);
-        await pty.see("What do you want to do?");
+        await pty.seeDrawn("Trial: nothing in Things is changed");
         child.kill("SIGTERM");
         await child.exited;
       },

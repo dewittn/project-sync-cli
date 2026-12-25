@@ -1,5 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { generateInput, seededRandom } from "../../dev/planning/generate.ts";
+import { readMarks } from "../../dev/review/read-marks.ts";
+import { RETURN, typing } from "../../dev/review/scripted-canvas.ts";
 import { walkThrough } from "../../dev/review/scripted-review.ts";
 import {
   commandWith,
@@ -350,25 +352,24 @@ test("a choice in a trial says what it did, and what it would have changed in Th
   });
 });
 
-test("a link in the review of a trial lists the tags and the note as what would change", async () => {
+test("a link in the review of a trial marks nothing in Things, and the report lists what would have changed there", async () => {
   await using(openWorldWithEveryIssue({ isTrial: true }), async (world) => {
     await world.sync();
-    const screen = await walkThrough(
-      world,
-      ["Repaint a rowing boat hull", "Yes, link them"],
-      { about: NAMES.unmatched },
-    );
-    const asked = screen.text.slice(screen.text.indexOf("Linking"));
-    const [made, would] = asked.split(
-      "This would change in Things too, but the trial is on",
-    );
-    expect(made).toContain("NocoDB, record 1");
-    expect(made).not.toContain("Things, the");
-    expect(would).toContain("Things, the note");
-    expect(would).toContain("Things, the tags");
-    expect(screen.text).toContain(
+    const { canvas } = await walkThrough(world, [
+      NAMES.unmatched,
+      "Repaint a rowing boat hull",
+    ]);
+    const question = canvas.frames.find((one) => one.includes("❯ 1  Link to"))!;
+    const marks = readMarks(question)!.cells;
+    const inThings = Object.values(marks.things).flat();
+    expect(inThings.map(({ mark }) => mark)).not.toContain("new");
+    expect(inThings.map(({ mark }) => mark)).not.toContain("old");
+    expect(marks.nocodb.title!.map(({ mark }) => mark)).toEqual(["old", "new"]);
+    expect(question).toContain("In the trial, Things stays as it is.");
+    expect(await world.report()).toContain(
       `Would have changed in Things, but the trial is on: "${NAMES.unmatched}": the tags`,
     );
+    expect(canvas.last).toContain("Trial: nothing in Things is changed");
     expect(world.things.writes).toEqual([]);
   });
 });
@@ -376,19 +377,16 @@ test("a link in the review of a trial lists the tags and the note as what would 
 test("the review of a trial says that only the Goal holds a merged text", async () => {
   await using(openWorldWithEveryIssue({ isTrial: true }), async (world) => {
     await world.sync();
-    const screen = await walkThrough(
-      world,
-      ["Type a new text", "Twelve white swans"],
-      {
-        about: NAMES.merged,
-      },
-    );
-    expect(screen.text).toContain(
-      "The trial is on, so only the Goal in NocoDB holds it. The note in Things was not changed.",
-    );
-    expect(screen.text).not.toContain("Both now hold this");
-    expect(screen.text).not.toContain("tries again to write it there");
+    const { text } = await walkThrough(world, [
+      NAMES.merged,
+      "Type a new text",
+      typing("Twelve white swans"),
+      RETURN,
+    ]);
+    expect(text).toContain("In the trial, only the Goal holds the result.");
+    expect(text).not.toContain("follows with the next sync");
     expect((await world.row(NAMES.merged))!.Goal).toBe("Twelve white swans");
+    expect(world.things.writes).toEqual([]);
   });
 });
 
@@ -405,11 +403,9 @@ test("the note is given the merged text by hand: no sentence says that another m
       const issue = await showIssue(world, "notes_merged");
       expect(issue).toContain("so the text can not be replaced now.");
       expect(issue).not.toContain("next sync");
-      const screen = await walkThrough(world, ["Leave it for now"], {
-        about: NAMES.merged,
-      });
-      expect(screen.text).toContain("here you can only accept it as it is");
-      expect(screen.text).not.toContain("next sync");
+      const { text } = await walkThrough(world, [NAMES.merged]);
+      expect(text).toContain("here you can only accept it.");
+      expect(text).not.toContain("next sync");
       const { changes, leftOut } = await world.sync();
       const texts = [...changes, ...leftOut].filter(
         ({ title, new: next }) =>

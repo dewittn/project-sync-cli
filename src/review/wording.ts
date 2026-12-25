@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import {
   describeEarlier,
   describeEffects,
@@ -6,19 +7,18 @@ import {
 import type { Choice } from "../prompts/terminal.ts";
 import { shorten, widthOf } from "../prompts/text-width.ts";
 import { firstLine, splitLines, toOneLine } from "../agent/one-line.ts";
-import type { AreaAndText } from "../agent/background.ts";
 import type {
   Candidate,
   GoneProjectEntry,
   Holder,
   PlanReport,
-  ProjectRef,
   RecordRef,
 } from "../planning/plan.ts";
 import { withoutRequest } from "../nocodb/request-error.ts";
 import { isClosedStatus } from "../planning/status.ts";
+import { isSameText } from "../planning/texts.ts";
 import type { Change, FinishedChoice, SyncIssue } from "../sync/result.ts";
-import type { Step } from "./answers.ts";
+import type { Answer, Step } from "./answers.ts";
 import type {
   Changed,
   Effects,
@@ -28,6 +28,7 @@ import type {
   Outcome,
 } from "./review.ts";
 import type { Search } from "./search.ts";
+import type { Part, Sides, ThingsSide } from "./sides.ts";
 
 const SLOW =
   "When Things or NocoDB doesn't answer, this can take half a minute or longer.";
@@ -36,17 +37,15 @@ export const WORDS = {
   loading: "Reading Things and NocoDB...",
   saving: "Saving your answer...",
   nothingOpen: "Nothing is waiting for you.",
-  whatToDo: "What do you want to do?",
   howToChoose: "Number or arrows, then Return. q stops and keeps your answers.",
   notOnTheList: "is not on the list",
   stopsAfterReading: `The review stops when both are read. An answer from before that is not finished yet is finished first. ${SLOW}`,
   finishing: `Finishing this answer first, then the review stops. ${SLOW}`,
-  search: "Part of the record's name (nothing goes back):",
-  newText: "The new text (nothing goes back):",
   secret: "That holds a part of the NocoDB token, so it is not used.",
   hidden: "The next text holds a part of the NocoDB token, so it is not shown.",
   noWords: "That has no words in it, so it is not used.",
   busy: "A sync is running at the moment, so your answer was not used. Wait until it is finished, then choose again.",
+  tooSoon: "Let go of Return for a moment, then press it once.",
   tryAgain: "Reading both sides again...",
   inTheLog: "The request is in prjsync.log.",
   listNotRead:
@@ -63,19 +62,6 @@ export const NOW_OR_LATER: Choice[] = [
   { label: "Yes, go through them now" },
   { label: "No, later" },
 ];
-export const LINK_OR_BACK: Choice[] = [
-  { label: "Yes, link them" },
-  { label: "No, go back" },
-];
-export const IGNORE_OR_BACK: Choice[] = [
-  { label: "Yes, never ask again" },
-  { label: "No, go back" },
-];
-export const AFTER_SEARCH: Choice[] = [
-  { label: "Look with other words" },
-  { label: "Go back" },
-];
-
 const MAX_LINES = 40;
 const LINE_WIDTH = 80;
 const MIN_TITLE_WIDTH = 24;
@@ -87,197 +73,6 @@ const STATES: Record<Holder["state"], string> = {
   trashed: "which is in the Trash in Things",
   missing: "which is no longer in Things",
 };
-
-export function describeItem(item: Item): string {
-  const { position, total, queued, question, waitsFor, background } = item;
-  const { project, record } = queued.issue;
-  const title = project
-    ? toOneLine(project.title) || "(no title)"
-    : toOneLine(record?.title ?? "") || "(no name)";
-  const isKnown = project && background.hasProject(project.id);
-  const about = isKnown ? background.ofProject(project.id) : {};
-  return joinParts([
-    `--- ${position} of ${total} ---`,
-    [
-      title,
-      ...(project
-        ? [`  ${["Things project", ...listAbout(about, "note")].join(" · ")}`]
-        : [`  NocoDB ${nameRecord(record!)}`]),
-    ].join("\n"),
-    waitsFor
-      ? `This has to wait. First comes the question which project was made for ${nameRecord(waitsFor)}. Answer that one, and this one comes back.`
-      : describeMatter(item),
-    question &&
-      `${question.isFromAgent ? "The agent asks" : "You wrote"}: ${toOneLine(question.text)}`,
-  ]);
-}
-
-function describeMatter(item: Item): string {
-  const { queued, failed, retried, background, steps } = item;
-  const { issue } = queued;
-  const { record } = issue;
-  switch (issue.kind) {
-    case "unmatched_project": {
-      const { length } = issue.candidates;
-      return `This project has no record in NocoDB. ${length === 1 ? "One record has a similar name, so it may be the same project." : `${length} records have similar names, so one of them may be the same project.`}`;
-    }
-    case "ambiguous_match":
-      return joinParts([
-        `${toOneLine(issue.why)} A project can have only one record.`,
-        listProjects("The other projects:", issue.otherProjects),
-        listHeld(issue),
-      ]);
-    case "uuid_conflict":
-      return joinParts([
-        "This project has no record in NocoDB. A record with its name is there, but it holds the UUID of another project.",
-        listHeld(issue),
-      ]);
-    case "project_completed":
-      return `${toOneLine(issue.why)}\nIts record: ${nameRecord(record!)}, Status ${quote(record!.status ?? "")}.`;
-    case "invalid_value":
-      return issue.property === "title"
-        ? "This project has no title in Things, so its record gets no name. Give it a title there, then choose 1."
-        : `The area ${quote(issue.value)} is not in the list of areas in NocoDB, so it was not written. Add it to the field there, then choose 1.`;
-    case "notes_merged":
-      return describeMerge(issue, item);
-    case "write_failed":
-      return joinParts([
-        failed.length > 0 &&
-          `prjsync tried to change this, and it went wrong:\n${describeChanges(failed)}`,
-        withoutRequest(toOneLine(issue.why)),
-        retried.length > 0 &&
-          (isSameList(failed, retried)
-            ? "Trying again makes the same change."
-            : `Trying again changes this:\n${describeChanges(retried)}`),
-        steps.length === 1 && "There is nothing to choose for it here.",
-      ]);
-    case "unclear_creation":
-      return `A sync asked Things to make a project for this record and got no clear answer. ${issue.projects.length === 1 ? "This project was made since then, and it may be the one." : "These projects were made since then, and one of them may be the one."}${background.hasRecord(record!.id) ? describeGoal(background.ofRecord(record!.id)) : ""}`;
-  }
-}
-
-function isSameList(one: Change[], other: Change[]): boolean {
-  return describeChanges(one) === describeChanges(other);
-}
-
-function describeMerge(
-  issue: SyncIssue & { kind: "notes_merged" },
-  { isTrial, ...item }: Item,
-): string {
-  const text = quoteLines(issue.merged);
-  const isReplaceable = (issue.allowed as string[]).includes("text");
-  if (!isReplaceable && isTrial)
-    return `The note in Things and the Goal in NocoDB held different text, so prjsync put them together in the Goal:\n${text}\nThe project or its record was changed since then, so here you can only accept it as it is.`;
-  if (!isReplaceable)
-    return `The note in Things and the Goal in NocoDB held different text, so prjsync put them together:\n${text}\nOne of the two was edited since then. The next sync brings them together again, so here you can only accept it as it is.`;
-  const start =
-    "The note in Things and the Goal in NocoDB held different text, so prjsync put them together, the note first.";
-  const notMerged = item.notMerged.filter(
-    ({ side }) => side === "goal" || !isTrial,
-  );
-  const left = notMerged.map(
-    (one) =>
-      `The ${SIDES[one.side]} does not hold it yet. ${one.text.trim() ? `It holds this:\n${quoteLines(one.text)}` : "It is empty."}`,
-  );
-  if (left.length)
-    return `${start} This is the new text:\n${text}\n${left.join("\n")}\nThe next sync tries again to write it there.`;
-  if (isTrial)
-    return `${start} This is the new text:\n${text}\nThe trial is on, so only the Goal in NocoDB holds it. The note in Things was not changed.`;
-  return `${start} Both now hold this:\n${text}\nFor a longer edit, leave it for now and edit the note in Things. The next sync copies it to NocoDB.`;
-}
-
-export function describeStep(
-  item: Item,
-  step: Step,
-  isIgnored = false,
-): Choice {
-  const { background, queued } = item;
-  const { issue } = queued;
-  switch (step.kind) {
-    case "link":
-      return {
-        label: `Link it to ${quote(step.candidate.record.title)}`,
-        detail: describeRecord(item, step.candidate, isIgnored),
-      };
-    case "link project":
-      return {
-        label: `It is ${quote(step.project.title)}`,
-        detail:
-          listAbout(background.ofProject(step.project.id), "note").join(
-            " · ",
-          ) || undefined,
-      };
-    case "text":
-      return {
-        label:
-          step.from === "note"
-            ? "Use only what was in the note"
-            : "Use only what was in the Goal",
-        detail: firstLine(step.text),
-      };
-    case "ignore":
-      if (step.what === "record")
-        return { label: "Never make a project for this record" };
-      return {
-        label:
-          issue.kind === "project_completed"
-            ? "Leave the record as it is, and never ask again"
-            : "Never sync this project",
-      };
-    case "set status":
-      return {
-        label: `Set the Status of the record to ${quote(proposalOf(issue))}`,
-      };
-    case "retry":
-      return {
-        label:
-          issue.kind === "invalid_value"
-            ? "I have corrected it, so check again and write it"
-            : "Try again",
-      };
-    case "none of them":
-      return {
-        label: "None of them",
-        detail: "The next sync can then make a new project for the record.",
-      };
-    default:
-      return { label: SIMPLE_LABELS[step.kind] };
-  }
-}
-
-const SIMPLE_LABELS = {
-  create: "Make a new record for it in NocoDB",
-  keep: "Keep the text",
-  search: "Look for another record in NocoDB",
-  "type a text": "Type a new text, on one line",
-  skip: "Leave it for now",
-};
-
-export function describeFound(
-  item: Item,
-  candidate: Candidate,
-  heldBy: HeldBy | null,
-  isIgnored: boolean,
-): Choice {
-  const detail = describeRecord(item, candidate, isIgnored);
-  return {
-    label: quote(candidate.record.title),
-    detail: heldBy ? `${detail} · ${sayHolder(heldBy)}` : detail,
-  };
-}
-
-export function describeSearch(
-  { found, total }: Search,
-  words: string,
-): string {
-  const typed = quote(words);
-  if (!total) return `No record has ${typed} in its name.`;
-  if (total > found.length)
-    return `${total} records have ${typed} in their name. These are the first ${found.length}. Look with more of the name to see fewer.`;
-  return total === 1
-    ? `One record has ${typed} in its name.`
-    : `${total} records have ${typed} in their name.`;
-}
 
 export function describeRefusal(
   check: Exclude<LinkCheck, { kind: "possible" }>,
@@ -292,55 +87,27 @@ export function describeRefusal(
     : `${about}: it belongs to ${nameHolder(check.by)}, ${STATES[check.by.state]}. If that project is only a double, move it to the Trash in Things, then start the review again.`;
 }
 
-export function describeLink(
-  project: ProjectRef,
+function describeIgnoreList(
   record: RecordRef,
-  effects: Effects & { holder: Holder | null },
-): string {
-  const { holder, changes, leftOut, clears, passedOver, stopsIgnoring } =
-    effects;
+  { clears, passedOver, stopsIgnoring, alreadyIgnored }: Effects,
+): string[] {
   const isAlready = ({ id }: RecordRef) =>
-    effects.alreadyIgnored.some((one) => one.id === id);
-  return joinParts([
-    `Linking ${quote(project.title)} to ${nameRecord(record)} changes this:`,
-    describeChanges(changes),
-    leftOut.length > 0 &&
-      `This would change in Things too, but the trial is on, so it stays as it is:\n${describeChanges(leftOut)}`,
-    holder &&
-      `The record belonged to another project so far, ${STATES[holder.state]}.`,
-    isClosedStatus(record.status) &&
-      `The record is ${quote(record.status ?? "")}, so its name and its Goal stay as they are.`,
-    [
-      ...clears.map(
-        (one) =>
-          `${capitalize(nameRecord(one))} loses the UUID of this project${isAlready(one) ? ". It is already on the ignore list" : " and goes on the ignore list"}, so no project is made for it.`,
-      ),
-      ...passedOver.map(
-        (one) =>
-          `${capitalize(nameRecord(one))} has the same name. It ${isAlready(one) ? "is already" : "goes"} on the ignore list, so no project is made for it.`,
-      ),
-      ...(stopsIgnoring
-        ? [
-            `${capitalize(nameRecord(record))} is on the ignore list. Its line is taken out of the decisions file.`,
-          ]
-        : []),
-    ].join("\n"),
-  ]);
-}
-
-export function describeIgnoring(
-  { queued }: Item,
-  what: "project" | "record",
-  file: string,
-): string {
-  const { project, record, kind } = queued.issue;
-  const start =
-    what === "record"
-      ? `No project is made for ${nameRecord(record!)}, and you are not asked about it again.`
-      : kind === "project_completed"
-        ? `The record of ${quote(project.title)} stays as it is, and you are not asked about it again.`
-        : `${quote(project!.title)} gets no record, and you are not asked about it again.`;
-  return `${start} To undo that later, take its line out of ${file}.`;
+    alreadyIgnored.some((one) => one.id === id);
+  return [
+    ...clears.map(
+      (one) =>
+        `${capitalize(nameRecord(one))} loses the UUID of this project${isAlready(one) ? ". It is already on the ignore list" : " and goes on the ignore list"}, so no project is made for it.`,
+    ),
+    ...passedOver.map(
+      (one) =>
+        `${capitalize(nameRecord(one))} has the same name. It ${isAlready(one) ? "is already" : "goes"} on the ignore list, so no project is made for it.`,
+    ),
+    ...(stopsIgnoring
+      ? [
+          `${capitalize(nameRecord(record))} is on the ignore list. Its line is taken out of the decisions file.`,
+        ]
+      : []),
+  ];
 }
 
 const NOT_USED = {
@@ -350,7 +117,7 @@ const NOT_USED = {
   "not corrected": "It is not corrected yet, so your answer changed nothing.",
 };
 
-export function describeAnswer(outcome: Outcome): string {
+function describeAnswer(outcome: Outcome): string {
   if (outcome.kind !== "settled") return NOT_USED[outcome.kind];
   const { choice, changed, isStillOpen } = outcome;
   const { why } = choice.end;
@@ -386,26 +153,30 @@ export function describeFinished(
 
 function describeChanged({ sure, unsure }: Changed): string[] {
   return [
-    ...(sure.length
-      ? [`This was changed:\n${describeChanges(sure, AFTERWARDS)}`]
-      : []),
+    ...(sure.length ? [`This was changed:\n${describeChanges(sure)}`] : []),
     ...(unsure.length
-      ? [`This may have been changed:\n${describeChanges(unsure, AFTERWARDS)}`]
+      ? [`This may have been changed:\n${describeChanges(unsure)}`]
       : []),
   ];
 }
 
-export function describeEndByFailure(
-  answered: number,
-  reason: string | null,
-): string {
-  return [
-    reason === null
-      ? "Reading again went wrong too, so the review stops here."
-      : `Reading again went wrong, so the review stops here. ${describeProblem(reason)}`,
-    ...(answered ? [`${countSaved(answered)}.`] : []),
-    "Run `prjsync review` to go on.",
-  ].join(" ");
+export function describeEndByFailure(reason: string | null): string {
+  return reason === null
+    ? "Reading again went wrong too, so the review stops here."
+    : `Reading again went wrong, so the review stops here. ${describeProblem(reason)}`;
+}
+
+export function sayUnseen(item: Item, outcome: Outcome): string | null {
+  if (outcome.kind !== "settled") return null;
+  const said = [
+    ...describeEffects(outcome.choice, "person"),
+    ...describeChanged(outcome.changed),
+  ];
+  const { sure, unsure } = outcome.changed;
+  const isSeen =
+    !sure.length && !unsure.length && !outcome.choice.end.alsoChanged.length;
+  if (isSeen) return null;
+  return [`${sayTitle(item.queued.issue)}:`, ...said].join("\n");
 }
 
 function countSaved(answered: number): string {
@@ -480,17 +251,17 @@ export function describeWaiting(open: number, deferred: number): string[] {
   ];
 }
 
-const BEFOREHAND = { old: "now", new: "then" };
-const AFTERWARDS = { old: "before", new: "now" };
-
-function describeChanges(changes: Change[], labels = BEFOREHAND): string {
-  return changes.flatMap((change) => describeChange(change, labels)).join("\n");
+function describeChanges(changes: Change[]): string {
+  return changes.flatMap(describeChange).join("\n");
 }
 
-function describeChange(
-  { side, action, recordId, old, new: next }: Change,
-  labels: typeof BEFOREHAND,
-): string[] {
+function describeChange({
+  side,
+  action,
+  recordId,
+  old,
+  new: next,
+}: Change): string[] {
   const place =
     side === "things"
       ? "Things"
@@ -503,10 +274,8 @@ function describeChange(
     if (!before) return showValue(name, after);
     return [
       name,
-      ...showValue(`    ${labels.old}`, before),
-      ...(after
-        ? showValue(`    ${labels.new}`, after)
-        : [`    ${labels.new}: (empty)`]),
+      ...showValue("    before", before),
+      ...(after ? showValue("    now", after) : ["    now: (empty)"]),
     ];
   });
 }
@@ -526,51 +295,6 @@ function showValue(label: string, text: string): string[] {
 function asText(value: unknown): string {
   if (Array.isArray(value)) return value.join(", ");
   return typeof value === "string" ? value.trim() : "";
-}
-
-function describeRecord(
-  { background }: Item,
-  { record }: Candidate,
-  isIgnored: boolean,
-): string {
-  const about = background.hasRecord(record.id)
-    ? background.ofRecord(record.id)
-    : {};
-  return [
-    `record ${record.id}`,
-    record.status === null ? "no Status" : toOneLine(record.status),
-    ...listAbout(about, "Goal"),
-    ...(isIgnored ? ["on the ignore list"] : []),
-  ].join(" · ");
-}
-
-function listAbout({ area, text }: AreaAndText, name: string): string[] {
-  return [
-    ...(area ? [`area ${area}`] : []),
-    ...(text ? [`${name}: ${text}`] : []),
-  ];
-}
-
-function describeGoal({ text }: AreaAndText): string {
-  return text ? ` The Goal of the record: ${text}` : "";
-}
-
-function listProjects(label: string, projects: ProjectRef[]): string {
-  if (!projects.length) return "";
-  return [label, ...projects.map(({ title }) => `  ${quote(title)}`)].join(
-    "\n",
-  );
-}
-
-function listHeld({ candidates }: SyncIssue): string {
-  return candidates
-    .filter(({ canLink }) => !canLink)
-    .map(({ record, holder }) =>
-      holder
-        ? `${capitalize(nameRecord(record))} belongs to another project, ${STATES[holder.state]}, so it can't be linked.`
-        : `${capitalize(nameRecord(record))} can't be linked.`,
-    )
-    .join("\n");
 }
 
 function proposalOf(issue: SyncIssue): string {
@@ -601,11 +325,376 @@ function quoteLines(text: string): string {
   const lines = splitLines(text);
   const more = lines.length - MAX_LINES;
   return [
-    ...lines.slice(0, MAX_LINES).map((line) => `      | ${toOneLine(line)}`),
+    ...lines
+      .slice(0, MAX_LINES)
+      .map((line) => `      | ${/^\s*/.exec(line)![0]}${toOneLine(line)}`),
     ...(more > 0 ? [`      (and ${more} more lines)`] : []),
   ].join("\n");
 }
 
-function joinParts(parts: (string | false | null | undefined)[]): string {
-  return parts.filter(Boolean).join("\n\n");
+export type Group = "asked" | SyncIssue["kind"];
+export type Label = { text: string; name?: string; tail?: string };
+
+export const BOARD = {
+  title: "Review",
+  trial: "Trial: nothing in Things is changed",
+  hidden: "(hidden: it holds a part of the NocoDB token)",
+  things: "THINGS",
+  nocodb: "NOCODB",
+  noteBefore: "the note before",
+  goalBefore: "the Goal before",
+  newRecord: "a new record",
+  noRecord: "no record",
+  noProject: "no project",
+  empty: "empty",
+  newText: "New text",
+  search: "Record",
+  lookingFor: "any part of the name",
+  noneFound: "No record has that in its name.",
+  yes: "Yes",
+  no: "No, go back",
+  settled: "settled by another answer",
+  later: "left for now",
+  listKeys: "↑↓ move   Return open   q end",
+  menuKeys: "↑↓ move   Return choose   Esc back   q end",
+  searchKeys: "type to filter   ↑↓ move   Return choose   Esc back",
+  typeKeys: "Return use it   Esc back",
+  textKeys: "↑↓ scroll   Esc back",
+  space: "Space whole text",
+  tab: "Tab whole text",
+} as const;
+
+export const GROUPS: Record<Group, string> = {
+  asked: "Questions left for you",
+  unclear_creation: "Which project was made?",
+  unmatched_project: "No record yet",
+  ambiguous_match: "More than one fits",
+  uuid_conflict: "The record belongs to another project",
+  project_completed: "Completed in Things",
+  invalid_value: "To correct first",
+  write_failed: "Went wrong",
+  notes_merged: "Two texts put together",
+};
+
+export const PART_NAMES: Record<Part, string> = {
+  title: "Title",
+  area: "Area",
+  status: "Status",
+  text: "Note/Goal",
+};
+
+export function sayTitle({ project, record }: SyncIssue): string {
+  return project
+    ? toOneLine(project.title) || "(no title)"
+    : toOneLine(record?.title ?? "") || "(no name)";
+}
+
+export function sayCount(open: number, done: number): string {
+  return done ? `${open} open, ${done} done` : `${open} open`;
+}
+
+export function sayMore(count: number, where: "above" | "below"): string {
+  return `${where === "above" ? "↑" : "↓"} ${count} more`;
+}
+
+export function sayMoreLines(count: number): string {
+  return `${count} more ${count === 1 ? "line" : "lines"}`;
+}
+
+export function sayEmptyLines(count: number): string {
+  return count === 1 ? "(empty line)" : `(${count} empty lines)`;
+}
+
+export function saySameLines(count: number): string {
+  return `… ${count} ${count === 1 ? "line stays" : "lines stay"}`;
+}
+
+export function sayDetail(
+  issue: SyncIssue,
+  question: string | null,
+  waitsFor: RecordRef | null,
+): string {
+  if (waitsFor) return `waits for ${quote(waitsFor.title)}`;
+  if (question) return toOneLine(question);
+  const { candidates, record } = issue;
+  const [first] = candidates;
+  switch (issue.kind) {
+    case "unmatched_project":
+      return candidates.length === 1
+        ? `similar to ${quote(first!.record.title)}`
+        : `${candidates.length} similar records`;
+    case "ambiguous_match":
+      return issue.otherProjects.length
+        ? `also ${issue.otherProjects.map(({ title }) => quote(title)).join(", ")}`
+        : `${candidates.length} records`;
+    case "uuid_conflict":
+      return first ? `record ${first.record.id}` : "";
+    case "project_completed":
+      return `the record is still ${quote(record?.status ?? "")}`;
+    case "invalid_value":
+      return issue.property === "title"
+        ? "no title"
+        : `area ${quote(issue.value)}`;
+    case "write_failed":
+      return record ? `record ${record.id}` : "";
+    case "unclear_creation":
+      return `${issue.projects.length === 1 ? "1 project" : `${issue.projects.length} projects`} may be the one`;
+    case "notes_merged":
+      return firstLine(issue.merged);
+  }
+}
+
+export function sayMatter({ queued, waitsFor, ...item }: Item): string {
+  const { issue } = queued;
+  if (waitsFor)
+    return `First answer which project was made for ${quote(waitsFor.title)}.`;
+  switch (issue.kind) {
+    case "unmatched_project":
+      return issue.candidates.length === 1
+        ? "It has no record. One has a similar name."
+        : `It has no record. ${issue.candidates.length} have similar names.`;
+    case "ambiguous_match":
+      return toOneLine(issue.why);
+    case "uuid_conflict":
+      return "The record with its name belongs to another project.";
+    case "project_completed":
+      return issue.proposal
+        ? "It is completed in Things, and its record is still active."
+        : toOneLine(issue.why);
+    case "invalid_value":
+      return issue.property === "title"
+        ? "It has no title. Give it one in Things, then check again."
+        : `NocoDB has no area ${quote(issue.value)}. Add it to the field there, then check again.`;
+    case "write_failed":
+      return withoutRequest(toOneLine(issue.why));
+    case "unclear_creation":
+      return "Things was asked to make a project for this record and gave no clear answer. Is it one of these?";
+    case "notes_merged":
+      return sayMerge(issue, item);
+  }
+}
+
+function sayMerge(
+  { allowed }: SyncIssue,
+  { notMerged, isTrial }: Pick<Item, "notMerged" | "isTrial">,
+): string {
+  const start = "The note and the Goal differed, so prjsync joined them.";
+  if (!(allowed as string[]).includes("text"))
+    return `${start} One was edited since, so here you can only accept it.`;
+  if (isTrial) return `${start} In the trial, only the Goal holds the result.`;
+  const [left] = notMerged;
+  return left
+    ? `${start} The ${SIDES[left.side]} follows with the next sync.`
+    : start;
+}
+
+export function sayQuestion({ question }: Item): string | null {
+  if (!question) return null;
+  return `${question.isFromAgent ? "The agent asks" : "You wrote"}: ${toOneLine(question.text)}`;
+}
+
+export function labelStep({ queued }: Item, step: Step): Label {
+  switch (step.kind) {
+    case "link":
+      return {
+        text: "Link to ",
+        name: toOneLine(step.candidate.record.title),
+        tail: `record ${step.candidate.record.id}`,
+      };
+    case "link project":
+      return { text: "It is ", name: toOneLine(step.project.title) };
+    case "search":
+      return { text: "Search the other records" };
+    case "create":
+      return { text: "Make a new record" };
+    case "ignore":
+      if (step.what === "record")
+        return { text: "Never make a project for it" };
+      return {
+        text:
+          queued.issue.kind === "project_completed"
+            ? "Leave the record as it is, for good"
+            : "Never sync this project",
+      };
+    case "set status":
+      return { text: `Set the Status to ${proposalOf(queued.issue)}` };
+    case "keep":
+      return { text: "Keep both" };
+    case "text":
+      return {
+        text: step.from === "note" ? "Only the note" : "Only the Goal",
+      };
+    case "type a text":
+      return { text: "Type a new text" };
+    case "retry":
+      return {
+        text:
+          queued.issue.kind === "invalid_value"
+            ? "It is corrected, check again"
+            : "Try again",
+      };
+    case "none of them":
+      return { text: "None of them" };
+    case "skip":
+      return { text: "Leave it for now" };
+  }
+}
+
+export function labelFound(
+  { record }: Candidate,
+  heldBy: HeldBy | null,
+): Label {
+  return {
+    text: "",
+    name: toOneLine(record.title),
+    tail: heldBy
+      ? `record ${record.id}, ${sayHolder(heldBy)}`
+      : `record ${record.id}${record.status ? `, ${toOneLine(record.status)}` : ""}`,
+  };
+}
+
+export function sayFound({ found, total }: Search): string {
+  return total > found.length
+    ? `${found.length} of ${total}. Type more to see others.`
+    : "";
+}
+
+export function sayAbout(
+  item: Item,
+  step: Step,
+  check: LinkCheck | null,
+  decisionsFile: string,
+): string[] {
+  return [
+    ...sayStep(item, step, check, decisionsFile),
+    ...sayFailed(item),
+    ...sayEdited(item),
+  ];
+}
+
+function sayFailed({ failed }: Item): string[] {
+  return failed.length
+    ? [
+        `prjsync tried to change this, and it went wrong:\n${describeChanges(failed)}`,
+      ]
+    : [];
+}
+
+function sayEdited({ queued, notMerged, isTrial }: Item): string[] {
+  const { issue } = queued;
+  if (issue.kind !== "notes_merged") return [];
+  return notMerged
+    .filter(({ side }) => side === "goal" || !isTrial)
+    .filter(({ side, text }) => !isSameText(text, issue[side]))
+    .map(({ side, text }) =>
+      text.trim()
+        ? `The ${SIDES[side]} holds this now:\n${quoteLines(text)}`
+        : `The ${SIDES[side]} is empty now.`,
+    );
+}
+
+function sayStep(
+  item: Item,
+  step: Step,
+  check: LinkCheck | null,
+  decisionsFile: string,
+): string[] {
+  const { record } = item.queued.issue;
+  if (step.kind === "ignore")
+    return [`To undo it, take its line out of ${basename(decisionsFile)}.`];
+  if (step.kind === "none of them")
+    return ["The next sync can make a new project for the record."];
+  if (step.kind !== "link" && step.kind !== "link project") return [];
+  const linked = step.kind === "link" ? step.candidate.record : record!;
+  if (check && check.kind !== "possible")
+    return [describeRefusal(check, linked)];
+  if (!check) return [];
+  const holder = step.kind === "link" ? step.candidate.holder : null;
+  return [
+    ...(holder
+      ? [`It belonged to another project, ${STATES[holder.state]}.`]
+      : []),
+    ...(isClosedStatus(linked.status)
+      ? ["The record is closed, so only the link is written."]
+      : []),
+    ...describeIgnoreList(linked, check),
+    ...(check.leftOut.length ? ["In the trial, Things stays as it is."] : []),
+  ];
+}
+
+export function sayConfirm(
+  what: "overwrite" | "more" | "ignore",
+  kind: Step["kind"],
+): string {
+  const isLink = kind === "link" || kind === "link project";
+  return {
+    overwrite: `${isLink ? "Link them" : "Write it"}? The lines with - are replaced.`,
+    more: "Link them?",
+    ignore: "Never ask about it again?",
+  }[what];
+}
+
+export function sayState({ state, closedOn, status }: ThingsSide): string {
+  switch (state) {
+    case "completed":
+      return `completed ${(closedOn ?? "").slice(0, 10)}`;
+    case "canceled":
+      return "canceled";
+    case "repeating":
+      return "repeats";
+    case "trashed":
+      return "in the Trash";
+    case "open":
+      return status.now;
+  }
+}
+
+export function sayRecord({ nocodb, recordId }: Sides): string {
+  if (!nocodb) return BOARD.noRecord;
+  return recordId === null ? BOARD.newRecord : `record ${recordId}`;
+}
+
+export function sayOutcome(
+  answer: Answer,
+  outcome: Outcome & { kind: "settled" },
+): string {
+  const { proposal } = outcome.choice.choice;
+  switch (answer.kind) {
+    case "link":
+      return `linked to record ${answer.candidate.record.id}`;
+    case "link project":
+      return `it is ${quote(answer.project.title)}`;
+    case "create":
+      return "new record";
+    case "ignore":
+      return "never asked again";
+    case "set status":
+      return `Status is ${quote(proposal?.to ?? "")}`;
+    case "keep":
+      return "both texts kept";
+    case "text":
+      return {
+        note: "only the note kept",
+        goal: "only the Goal kept",
+        owner: "new text",
+      }[answer.from];
+    case "retry":
+      return "written";
+    case "none of them":
+      return "none of the projects";
+  }
+}
+
+export function sayNotice(outcome: Outcome): string | null {
+  if (outcome.kind !== "settled") return NOT_USED[outcome.kind];
+  const { choice, changed, isStillOpen } = outcome;
+  const isAsExpected =
+    choice.end.outcome === "done" &&
+    !choice.end.found.length &&
+    !choice.end.alsoChanged.length &&
+    !choice.end.why &&
+    !changed.sure.length &&
+    !changed.unsure.length &&
+    !isStillOpen;
+  return isAsExpected ? null : describeAnswer(outcome);
 }

@@ -20,7 +20,9 @@ const RETURN = /[\r\n]/;
 const NUMBER_AND_RETURN = /^(\d+)\r$/;
 const DIGITS = /^\d+$/;
 const ESCAPE = "\u001b";
+const START_OF_KEY = Buffer.from(ESCAPE);
 const END_OF_PASTE_MS = 50;
+const LONE_ESCAPE_MS = 50;
 
 export class Keys {
   readonly #source: NodeJS.ReadStream;
@@ -30,6 +32,8 @@ export class Keys {
   #isPastedChunk = false;
   #number: string | undefined;
   #pastedAt = -Infinity;
+  #loneEscape: ReturnType<typeof setTimeout> | undefined;
+  readonly #onKey: (key: Key) => void;
 
   constructor(
     source: NodeJS.ReadStream,
@@ -38,6 +42,7 @@ export class Keys {
   ) {
     this.#source = source;
     this.#onEnd = onEnd;
+    this.#onKey = onKey;
     emitKeypressEvents(this.#decoder);
     this.#decoder.on(
       "keypress",
@@ -65,6 +70,7 @@ export class Keys {
   }
 
   close(): void {
+    clearTimeout(this.#loneEscape);
     this.#source.off("data", this.#receive);
     this.#source.off("end", this.#onEnd);
     this.#source.off("error", this.#onEnd);
@@ -73,6 +79,27 @@ export class Keys {
   }
 
   readonly #receive = (chunk: Buffer): void => {
+    const isAfterEscape = this.#loneEscape !== undefined;
+    clearTimeout(this.#loneEscape);
+    this.#loneEscape = undefined;
+    if (!isAfterEscape && chunk.toString() === ESCAPE) {
+      this.#loneEscape = setTimeout(this.#pressEscape, LONE_ESCAPE_MS);
+      return;
+    }
+    this.#read(isAfterEscape ? Buffer.concat([START_OF_KEY, chunk]) : chunk);
+  };
+
+  readonly #pressEscape = (): void => {
+    this.#loneEscape = undefined;
+    this.#onKey({
+      name: "escape",
+      text: "",
+      isCtrl: false,
+      isPasted: this.#isInPaste,
+    });
+  };
+
+  #read(chunk: Buffer): void {
     const text = chunk.toString();
     const now = performance.now();
     const isEndOfPaste = now - this.#pastedAt < END_OF_PASTE_MS;
@@ -84,5 +111,5 @@ export class Keys {
       isEndOfPaste ||
       (text.length > 1 && !DIGITS.test(text) && !text.startsWith(ESCAPE));
     this.#decoder.write(chunk);
-  };
+  }
 }

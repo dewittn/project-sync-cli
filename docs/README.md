@@ -137,7 +137,9 @@ prjsync sync --dry-run
 
 ## Two modes
 
-**For a person.** `prjsync sync` prints a summary. When something is left open, it asks whether to go through it now. `prjsync review` does the same later, one question at a time, and saves each answer when you give it.
+**For a person.** `prjsync sync` prints a summary. When something is left open, it asks whether to go through it now. `prjsync review` does the same later.
+
+The review is a list of what is open. The arrows or a number move the pointer, and Return opens a question. Under its choices both sides are shown, and as you move from choice to choice, what that choice would change is marked: `-` for a value that is replaced, `+` for the new one. Nothing is written until you press Return on a choice. Each answer is saved when you give it. When a text doesn't fit, Space shows all of it, or Tab where you type. Esc goes back, and `q` ends the review with a summary of what was done.
 
 **For an agent.** `prjsync sync --agent` replies with rules, the first open issue and the exact commands that can settle it. The agent runs one of them, a `prjsync resolve` command, and gets the next issue. When it isn't sure, it defers the issue with a question, and that question comes first in your next review. At the end it gets the report.
 

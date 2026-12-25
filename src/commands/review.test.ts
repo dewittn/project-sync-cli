@@ -6,7 +6,7 @@ import {
   withEveryIssueCli,
 } from "../../dev/cli/every-issue-cli.ts";
 import { Pty } from "../../dev/cli/pty.ts";
-import { withSyncCli } from "../../dev/cli/sync-cli.ts";
+import { type SyncCli, withSyncCli } from "../../dev/cli/sync-cli.ts";
 import { NAMES } from "../../dev/sync/every-issue.ts";
 
 const LIMIT = 60_000;
@@ -14,13 +14,36 @@ const CTRL_C = "\u0003";
 const CTRL_D = "\u0004";
 const ESCAPE = "\u001b";
 const DOWN = `${ESCAPE}[B`;
-const UP = `${ESCAPE}[A`;
 const PASTED = `${ESCAPE}[200~`;
 const END_OF_PASTE = `${ESCAPE}[201~`;
 const PASTE_ON = `${ESCAPE}[?2004h`;
 const PASTE_OFF = `${ESCAPE}[?2004l`;
-const KEYS_APART_MS = 60;
-const YES = "Yes, link them";
+const HOLDS = [
+  { every: 15, delay: 225 },
+  { every: 60, delay: 500 },
+  { every: 120, delay: 225 },
+];
+const AFTER_WAITING_MS = 300;
+const QUIET_MS = 900;
+const COMPLETED = { Status: "Completed: 2026" };
+
+async function findRow({ rows }: SyncCli, id: number) {
+  return (await rows()).find(({ Id }) => Id === id);
+}
+
+function holdRequests(
+  { nocodb }: SyncCli,
+  isHeld: (method: string) => boolean,
+) {
+  const reached = Promise.withResolvers<void>();
+  const go = Promise.withResolvers<void>();
+  nocodb.gate = async (stage, { method }) => {
+    if (stage !== "before" || !isHeld(method)) return;
+    reached.resolve();
+    await go.promise;
+  };
+  return { reached: reached.promise, release: go.resolve };
+}
 
 test.concurrent(
   "a session in a terminal clears a queue with one issue of each kind",
@@ -31,65 +54,84 @@ test.concurrent(
       const child = pty.start(["sync"]);
       await pty.see("Do you want to go through them now?");
       await pty.pick("Yes, go through them now");
-      const answers: Record<string, () => Promise<unknown>> = {
-        [NAMES.ambiguous]: async () => {
-          await pty.pick("High strings.");
-          await pty.pick(YES);
-        },
-        [NAMES.doubled]: async () => {
-          await pty.pick("record 5");
-          await pty.pick(YES);
-        },
-        [NAMES.invalid]: async () => {
-          await cli.nocodb.addOption("Area", "Nowhere");
-          await pty.pick("I have corrected it");
-        },
-        [NAMES.completed]: () => pty.pick("Set the Status"),
-        [NAMES.unmatched]: async () => {
-          await pty.pick("Look for another");
-          await pty.type("ROWING");
-          await pty.pick("Repaint a rowing boat hull");
-          await pty.pick(YES);
-        },
-        [NAMES.conflict]: async () => {
-          await pty.pick("Elder wood");
-          await pty.pick(YES);
-        },
-        [NAMES.failing]: async () => {
-          cli.nocodb.gate = async () => {};
-          await pty.pick("Try again");
-        },
-        [NAMES.unclear]: async () => {
-          await pty.pick("Cross seven rivers");
-          await pty.pick(YES);
-        },
-        [NAMES.merged]: async () => {
-          await pty.pick("Type a new text");
-          await pty.type("Twelve white swans");
-        },
-      };
-      const merged = [NAMES.unmatched, NAMES.conflict];
-      const left = new Set(Object.keys(answers));
-      const total = left.size + merged.length;
-      for (let turn = 0; turn < total; turn++) {
-        await pty.see(" ---\r\n\r\n");
-        const title = (await pty.see("\r\n")).trim();
-        if (left.delete(title)) await answers[title]!();
-        else await pty.pick("Keep the text");
-        await pty.see("Done: ");
+      const answers: [string, () => Promise<unknown>][] = [
+        [NAMES.unclear, () => pty.pick("Cross seven rivers")],
+        [
+          NAMES.unmatched,
+          async () => {
+            await pty.pick("Search the other");
+            await pty.seeDrawn("type to filter");
+            await pty.press(..."ROWING");
+            await pty.seeDrawn("+ Repaint the rowing boat");
+            await pty.press("\r");
+          },
+        ],
+        [
+          NAMES.ambiguous,
+          async () => {
+            await pty.pick("record 3");
+            await pty.pick("Yes");
+          },
+        ],
+        [
+          NAMES.doubled,
+          async () => {
+            await pty.pick("record 5");
+            await pty.pick("Yes");
+          },
+        ],
+        [
+          NAMES.conflict,
+          async () => {
+            await pty.pick("record 4");
+            await pty.pick("Yes");
+          },
+        ],
+        [NAMES.completed, () => pty.pick("Set the Status")],
+        [
+          NAMES.invalid,
+          async () => {
+            await cli.nocodb.addOption("Area", "Nowhere");
+            await pty.pick("It is corrected");
+          },
+        ],
+        [
+          NAMES.failing,
+          async () => {
+            cli.nocodb.gate = async () => {};
+            await pty.pick("Try again");
+          },
+        ],
+        [
+          NAMES.merged,
+          async () => {
+            await pty.pick("Type a new text");
+            await pty.seeDrawn("Return use it");
+            await pty.press(..."Twelve swans", "\r");
+          },
+        ],
+      ];
+      for (const [index, [title, answer]] of answers.entries()) {
+        await pty.pick(title);
+        await pty.seeDrawn("Esc back");
+        await answer();
+        await pty.seeDrawn(`, ${index + 1} done`);
       }
-      await pty.see(`${total} answers are saved. Nothing is waiting for you.`);
+      for (const title of [NAMES.unmatched, NAMES.conflict]) {
+        await pty.pick(title);
+        await pty.pick("Keep both");
+        if (title === NAMES.unmatched) await pty.seeDrawn("10 done");
+      }
+      await pty.see("11 answers are saved. Nothing is waiting for you.");
       expect(await child.exited).toBe(0);
       expect(pty.screen).not.toContain("Failed: ");
-      for (const line of pty.screen.split("\n"))
-        expect(Bun.stringWidth(line.split("\r").at(-1)!)).toBeLessThanOrEqual(
-          80,
-        );
-      const again = await cli.run(["sync"]);
-      expect(again.stdout).toContain("Nothing is waiting for you.");
+      expect(pty.drawn.isAlternate).toBe(false);
+      expect((await cli.run(["sync"])).stdout).toContain(
+        "Nothing is waiting for you.",
+      );
       const review = pty.start(["review"]);
-      await pty.see("Nothing is waiting for you.");
       expect(await review.exited).toBe(0);
+      expect(pty.drawn.text).toContain("\nNothing is waiting for you.");
       pty.close();
     });
   },
@@ -97,31 +139,49 @@ test.concurrent(
 );
 
 test.concurrent(
-  "however the review ends, the terminal is left as it was and what was answered is kept",
+  "The Terminal Is Left As It Was: however the review ends, and the summary is on the ordinary screen",
   async () => {
     await withEveryIssueCli(async (cli) => {
       await cli.run(["sync"]);
       const pty = new Pty(cli);
       const before = await pty.modes();
-      const ends: ((child: ReturnType<Pty["start"]>) => void)[] = [
+      const ends: ((child: ReturnType<Pty["start"]>) => unknown)[] = [
         () => pty.write("q"),
+        async () => {
+          await pty.press(ESCAPE);
+          await pty.seeDrawn("Review  8 open");
+          pty.write("q");
+        },
         () => pty.write(CTRL_C),
         () => pty.write(CTRL_D),
         (child) => child.kill("SIGTERM"),
         (child) => child.kill("SIGHUP"),
         (child) => child.kill("SIGINT"),
       ];
-      for (const end of ends) {
+      for (const [index, end] of ends.entries()) {
         const child = pty.start(["review"]);
+        await pty.pick(NAMES.ambiguous);
         await pty.pick("Leave it for now");
-        await pty.see("2 of ");
-        await pty.see("> ");
+        await pty.seeDrawn("left for now");
+        if (index % 2) {
+          await pty.pick(NAMES.completed);
+          await pty.seeDrawn("Set the Status");
+        }
+        expect(pty.drawn).toMatchObject({
+          isAlternate: true,
+          isCursorShown: false,
+        });
         expect(pty.raw.lastIndexOf(PASTE_ON)).toBeGreaterThan(
           pty.raw.lastIndexOf(PASTE_OFF),
         );
-        end(child);
-        await pty.see("Stopped.");
+        await end(child);
         expect(await child.exited).toBe(0);
+        await pty.seeDrawn("Stopped. 8 questions are still open.");
+        expect(pty.drawn).toMatchObject({
+          isAlternate: false,
+          isCursorShown: true,
+        });
+        expect(pty.drawn.text).not.toContain("❯");
         expect(pty.raw.lastIndexOf(PASTE_OFF)).toBeGreaterThan(
           pty.raw.lastIndexOf(PASTE_ON),
         );
@@ -134,28 +194,51 @@ test.concurrent(
 );
 
 test.concurrent(
+  "an error ends the review with the terminal as it was, and the reason on the ordinary screen",
+  async () => {
+    await withEveryIssueCli(async (cli) => {
+      await cli.run(["sync"]);
+      const pty = new Pty(cli);
+      const before = await pty.modes();
+      const child = pty.start(["review"]);
+      await pty.pick(NAMES.completed);
+      cli.nocodb.gate = async () =>
+        Response.json({ msg: "no" }, { status: 400 });
+      await pty.pick("Set the Status");
+      expect(await child.exited).toBe(1);
+      await pty.seeDrawn("Stopped. 8 questions are still open.");
+      await pty.seeDrawn("Reading again went wrong too");
+      expect(pty.drawn).toMatchObject({
+        isAlternate: false,
+        isCursorShown: true,
+      });
+      expect(await pty.modes()).toBe(before);
+      pty.close();
+    });
+  },
+  LIMIT,
+);
+
+test.concurrent(
   "a stop while an answer is carried out waits for that answer",
   async () => {
     await withEveryIssueCli(async (cli) => {
       await cli.run(["sync"]);
-      const reached = Promise.withResolvers<void>();
-      const go = Promise.withResolvers<void>();
       const pty = new Pty(cli);
       const child = pty.start(["review"]);
-      for (let turn = 0; turn < 3; turn++) await pty.pick("Leave it for now");
-      cli.nocodb.gate = async (stage, { method }) => {
-        if (stage !== "before" || method === "GET") return;
-        reached.resolve();
-        await go.promise;
-      };
+      await pty.pick(NAMES.completed);
+      await pty.seeDrawn("Set the Status");
+      const held = holdRequests(cli, (method) => method !== "GET");
       await pty.pick("Set the Status");
-      await reached.promise;
+      await held.reached;
       pty.write(CTRL_C);
-      await pty.see("Finishing this answer first");
-      go.resolve();
-      await pty.see("Done: ");
-      await pty.see("Stopped. 1 answer is saved.");
+      await pty.seeDrawn("Finishing this answer first");
+      held.release();
       expect(await child.exited).toBe(0);
+      await pty.seeDrawn("Stopped. 1 answer is saved.");
+      expect(pty.drawn.text).toContain(
+        "✓ Plant the hedge: Status is “Completed: 2026”",
+      );
       pty.close();
     });
   },
@@ -169,16 +252,13 @@ test.concurrent(
       await cli.run(["sync"]);
       const pty = new Pty(cli);
       const child = pty.start(["review"]);
-      for (let turn = 0; turn < 3; turn++) await pty.pick("Leave it for now");
+      await pty.pick(NAMES.completed);
       await pty.pick("Set the Status");
-      await pty.see("Done: ");
-      await pty.see("5 of ");
+      await pty.seeDrawn("1 done");
       pty.close();
       await child.exited;
-      expect((await cli.run(["sync"])).stdout).toContain("Waiting for you: ");
-      expect((await cli.rows()).find(({ Id }) => Id === 7)).toMatchObject({
-        Status: "Completed: 2026",
-      });
+      expect((await cli.run(["sync"])).stdout).toContain("Waiting for you: 7");
+      expect(await findRow(cli, 7)).toMatchObject(COMPLETED);
     });
   },
   LIMIT,
@@ -190,47 +270,42 @@ test.concurrent(
     for (const point of [1, 2, 3, 4, 5])
       await withEveryIssueCli(async (cli) => {
         await cli.run(["sync"]);
-        const reached = Promise.withResolvers<void>();
-        const go = Promise.withResolvers<void>();
         const pty = new Pty(cli);
         const child = pty.start(["review"]);
-        for (let turn = 0; turn < 3; turn++) await pty.pick("Leave it for now");
+        await pty.pick(NAMES.completed);
+        await pty.seeDrawn("Set the Status");
         let count = 0;
-        cli.nocodb.gate = async (stage) => {
-          if (stage !== "before" || ++count !== point) return;
-          reached.resolve();
-          await go.promise;
-        };
+        const held = holdRequests(cli, () => ++count === point);
         await pty.pick("Set the Status");
-        await reached.promise;
+        await held.reached;
         pty.close();
         for (let turn = 0; turn < 2; turn++) {
           child.kill("SIGHUP");
           await Bun.sleep(40);
         }
-        go.resolve();
+        held.release();
         expect(await child.exited).toBe(0);
         const journal = await readFile(
           join(cli.testHome, "journal.jsonl"),
           "utf8",
         );
         expect(journal).toMatch(/"event":"choice ended"[^\n]*"outcome":"done"/);
-        expect((await cli.rows()).find(({ Id }) => Id === 7)).toMatchObject({
-          Status: "Completed: 2026",
-        });
+        expect(await findRow(cli, 7)).toMatchObject(COMPLETED);
       });
   },
   LIMIT,
 );
 
 test.concurrent(
-  "Text is pasted into a list of choices: nothing is chosen and the question stays",
+  "Only A Deliberate Key Answers: text is pasted into a list of choices, nothing is chosen and the question stays",
   async () => {
     await withEveryIssueCli(async (cli) => {
       await cli.run(["sync"]);
       const pty = new Pty(cli);
       const child = pty.start(["review"]);
-      await pty.see("> 4  Leave it for now");
+      await pty.pick(NAMES.unmatched);
+      await pty.seeDrawn("❯ 1  Link to");
+      const question = pty.drawn.text;
       const written = cli.written();
       for (const text of [
         "Phase 3\nof 4\n",
@@ -239,39 +314,181 @@ test.concurrent(
         "1\r",
         "1",
         "q",
+        " ",
       ]) {
-        const isWhole = text.length > 2;
-        for (const pasted of [
-          `${PASTED}${text}${END_OF_PASTE}`,
-          ...(isWhole ? [text] : []),
-        ]) {
-          pty.write(pasted);
-          await Bun.sleep(80);
-        }
+        await pty.press(`${PASTED}${text}${END_OF_PASTE}`);
+        if (text.length > 2) await pty.press(text);
       }
-      for (const part of [PASTED, "3", "\r", END_OF_PASTE]) {
-        pty.write(part);
-        await Bun.sleep(80);
-      }
-      expect(pty.screen).toEndWith("> 4  Leave it for now");
-      pty.write(DOWN);
-      await pty.see("> 1  Link it to");
-      expect(pty.screen).not.toContain("2 of ");
-      await Bun.sleep(KEYS_APART_MS);
-      pty.write("99\r");
-      await pty.see("99 is not on the list");
-      await Bun.sleep(KEYS_APART_MS);
-      expect(pty.screen).not.toContain("2 of ");
-      pty.write("4\r");
-      await pty.see("2 of ");
-      await pty.see("> ");
+      await pty.press(PASTED, "3", "\r", END_OF_PASTE);
+      expect(pty.drawn.text).toBe(question);
+      await pty.press("9", "\r", "99\r");
+      expect(pty.drawn.text).toBe(question);
+      await pty.press(ESCAPE, "[B");
+      expect(pty.pointed).toStartWith(" ❯ 1  ");
       expect(cli.written()).toBe(written);
-      await Bun.sleep(KEYS_APART_MS);
-      pty.write("q");
-      await pty.see("Stopped. 8 questions are still open.");
+      pty.write(CTRL_C);
       expect(await child.exited).toBe(0);
       pty.close();
     });
+  },
+  LIMIT,
+);
+
+test.concurrent(
+  "the parts of an arrow key that arrive apart move the pointer and choose nothing",
+  async () => {
+    await withEveryIssueCli(async (cli) => {
+      await cli.run(["sync"]);
+      const pty = new Pty(cli);
+      const child = pty.start(["review"]);
+      await pty.seeDrawn("❯ 1  ");
+      for (const part of [ESCAPE, "[", "B"]) {
+        pty.write(part);
+        await Bun.sleep(10);
+      }
+      await pty.seeDrawn("❯ 2  ");
+      await pty.press(DOWN);
+      await pty.seeDrawn("❯ 3  ");
+      pty.write("q");
+      expect(await child.exited).toBe(0);
+      pty.close();
+    });
+  },
+  LIMIT,
+);
+
+test.concurrent(
+  "Only A Deliberate Key Answers: Return is held down in the list, the item opens and nothing in it is chosen",
+  async () => {
+    await withEveryIssueCli(async (cli) => {
+      await cli.run(["sync"]);
+      const written = cli.written();
+      const hold = async (every: number, delay: number) => {
+        const pty = new Pty(cli);
+        const child = pty.start(["review"]);
+        await pty.seeDrawn("❯ 1  ");
+        pty.write("\r");
+        await Bun.sleep(delay);
+        for (let held = 0; held < 1000; held += every) {
+          pty.write("\r");
+          await Bun.sleep(every);
+        }
+        await Bun.sleep(AFTER_WAITING_MS);
+        expect({ every, delay, text: pty.drawn.text }).toMatchObject({
+          text: expect.stringContaining("❯ 1  Link to"),
+        });
+        pty.write("q");
+        expect(await child.exited).toBe(0);
+        pty.close();
+      };
+      for (const { every, delay } of HOLDS) await hold(every, delay);
+      expect(cli.written()).toBe(written);
+    });
+  },
+  LIMIT,
+);
+
+test.concurrent(
+  "Only A Deliberate Key Answers: Return is held for just one repeat, and one thing happens on every screen",
+  async () => {
+    await withEveryIssueCli(async (cli) => {
+      await cli.run(["sync"]);
+      const written = cli.written();
+      const holdOnce = async (
+        pty: Pty,
+        delay: number,
+        expected: string,
+      ): Promise<void> => {
+        await Bun.sleep(QUIET_MS);
+        pty.write("\r");
+        await Bun.sleep(delay);
+        pty.write("\r");
+        await Bun.sleep(AFTER_WAITING_MS);
+        expect({ delay, pointed: pty.pointed }).toEqual({
+          delay,
+          pointed: expect.stringContaining(expected),
+        });
+      };
+      for (const delay of [300, 375, 500]) {
+        const pty = new Pty(cli);
+        const child = pty.start(["review"]);
+        await pty.seeDrawn("❯ 1  ");
+        await holdOnce(pty, delay, "Link to");
+        await pty.press(DOWN);
+        await holdOnce(pty, delay, "Repaint a rowing");
+        await pty.press(ESCAPE);
+        await pty.seeDrawn("❯ 2  Search");
+        await pty.press(ESCAPE);
+        await pty.pick(NAMES.doubled);
+        await pty.seeDrawn("❯ 1  Link to");
+        await holdOnce(pty, delay, "No, go back");
+        await holdOnce(pty, delay, "Link to");
+        pty.write("q");
+        expect(await child.exited).toBe(0);
+        pty.close();
+      }
+      expect(cli.written()).toBe(written);
+    });
+  },
+  LIMIT,
+);
+
+test.concurrent(
+  "a Return that is ignored is explained in the last line, until Return counts again",
+  async () => {
+    await withEveryIssueCli(async (cli) => {
+      await cli.run(["sync"]);
+      const pty = new Pty(cli);
+      const child = pty.start(["review"]);
+      await pty.seeDrawn("❯ 1  ");
+      pty.write("\r");
+      await pty.seeDrawn("❯ 1  Link to");
+      const question = pty.drawn.text;
+      for (let tap = 0; tap < 3; tap++) {
+        await Bun.sleep(400);
+        pty.write("\r");
+        await pty.seeDrawn(
+          "Let go of Return for a moment, then press it once.",
+        );
+      }
+      await pty.until(() => pty.drawn.text === question, "the keys again");
+      await pty.press("\r");
+      await pty.seeDrawn("1 done");
+      pty.write("q");
+      expect(await child.exited).toBe(0);
+      pty.close();
+    });
+  },
+  LIMIT,
+);
+
+test.concurrent(
+  "The window is closed right after an answer: also when it comes a moment after the key, or Ctrl-C does",
+  async () => {
+    for (const isClosed of [false, true])
+      await withEveryIssueCli(async (cli) => {
+        await cli.run(["sync"]);
+        const pty = new Pty(cli);
+        const child = pty.start(["review"]);
+        await pty.seeDrawn("❯ 1  ");
+        pty.write("\r");
+        await pty.seeDrawn("❯ 1  Link to");
+        await Bun.sleep(900);
+        pty.write("\r");
+        await Bun.sleep(30);
+        if (isClosed) {
+          pty.close();
+          child.kill("SIGHUP");
+        } else pty.write(CTRL_C);
+        expect(await child.exited).toBe(0);
+        expect(await findRow(cli, 1)).toMatchObject({
+          "Project Name": NAMES.unmatched,
+        });
+        if (!isClosed) {
+          await pty.seeDrawn("Stopped. 1 answer is saved.");
+          pty.close();
+        }
+      });
   },
   LIMIT,
 );
@@ -282,34 +499,24 @@ test.concurrent(
     await withEveryIssueCli(async (cli) => {
       await cli.run(["sync"]);
       for (const isStopped of [false, true]) {
-        const reached = Promise.withResolvers<void>();
-        const go = Promise.withResolvers<void>();
-        cli.nocodb.gate = async () => {
-          reached.resolve();
-          await go.promise;
-        };
+        const held = holdRequests(cli, () => true);
         const pty = new Pty(cli);
         const child = pty.start(["review"]);
-        await reached.promise;
-        for (const key of ["1", "\r", "3", "\r"]) {
-          pty.write(key);
-          await Bun.sleep(KEYS_APART_MS);
-        }
+        await held.reached;
+        await pty.press("1", "\r", "3\r", "\r");
         if (isStopped) {
           pty.write(CTRL_C);
-          await pty.see("The review stops when both are read.");
-          await pty.see("this can take half");
+          await pty.seeDrawn("The review stops when both are read.");
         }
-        go.resolve();
+        held.release();
         if (!isStopped) {
-          await pty.see("> 4  Leave it for now");
-          await Bun.sleep(150);
-          expect(pty.screen).not.toContain("2 of ");
+          await pty.seeDrawn("❯ 1  ");
+          await Bun.sleep(300);
+          expect(pty.drawn.text).toContain("Review  8 open");
           pty.write("q");
         }
-        await pty.see("Stopped.");
         expect(await child.exited).toBe(0);
-        expect(pty.screen).not.toContain("Finishing this answer");
+        await pty.seeDrawn("Stopped.");
         pty.close();
       }
     });
@@ -318,32 +525,27 @@ test.concurrent(
 );
 
 test.concurrent(
-  "a sync runs while a question is on screen, and an answer during a sync is refused and asked again",
+  "a sync runs while a question is on screen, and an answer during a sync is refused",
   async () => {
     await withEveryIssueCli(async (cli) => {
       await cli.run(["sync"]);
       const pty = new Pty(cli);
       const review = pty.start(["review"]);
-      for (let turn = 0; turn < 3; turn++) await pty.pick("Leave it for now");
-      await pty.see("> ");
+      await pty.pick(NAMES.completed);
+      await pty.seeDrawn("Set the Status");
       expect(await cli.run(["sync"])).toMatchObject({ exitCode: 0 });
 
-      const reached = Promise.withResolvers<void>();
-      const go = Promise.withResolvers<void>();
-      cli.nocodb.gate = async () => {
-        reached.resolve();
-        await go.promise;
-      };
+      const held = holdRequests(cli, () => true);
       const sync = cli.start();
-      await reached.promise;
-      await pty.enter("1");
-      await pty.see("A sync is running at the moment");
-      go.resolve();
+      await held.reached;
+      await pty.pick("Set the Status");
+      await pty.seeDrawn("A sync is running at the moment");
+      held.release();
       expect(await sync.exited).toBe(0);
       cli.nocodb.gate = async () => {};
+      await pty.pick(NAMES.completed);
       await pty.pick("Set the Status");
-      await pty.see("Done: ");
-      await pty.see("> ");
+      await pty.seeDrawn("Status is “Completed: 2026”");
       pty.write("q");
       expect(await review.exited).toBe(0);
       pty.close();
@@ -353,29 +555,62 @@ test.concurrent(
 );
 
 test.concurrent(
-  "arrows and Return work too, and a number that is not listed chooses nothing",
+  "the window is resized: the question is drawn anew for the new size, with the pointer where it was",
   async () => {
     await withEveryIssueCli(async (cli) => {
       await cli.run(["sync"]);
-      const pty = new Pty(cli);
-      const child = pty.start(["review"], { NO_COLOR: "1" });
-      await pty.see("> 4  Leave it for now");
-      pty.write("9");
-      await pty.see("9 is not on the list");
-      pty.write("\r");
-      await Bun.sleep(50);
-      pty.write(DOWN);
-      await pty.see("> 1  Link it to");
-      pty.write(UP);
-      await pty.see("> 4  Leave it for now");
-      pty.write("\r");
-      await pty.see("2 of ");
-      await pty.see("> ");
+      const pty = new Pty(cli, 120, 30);
+      const child = pty.start(["review"]);
+      await pty.pick(NAMES.unmatched);
+      await pty.seeDrawn("❯ 1  Link to");
+      await pty.press(DOWN);
+      for (const [columns, rows] of [
+        [60, 20],
+        [40, 10],
+        [140, 40],
+      ] as const) {
+        pty.resize(columns, rows);
+        await pty.until(() => {
+          const drawn = pty.drawn.text.split("\n");
+          return drawn.at(-1)!.includes("move") && drawn.length === rows;
+        }, `${columns} columns`);
+        await Bun.sleep(100);
+        expect(pty.pointed).toContain("Search the other");
+        expect(pty.drawn.text).toContain(NAMES.unmatched);
+      }
       pty.write("q");
       expect(await child.exited).toBe(0);
-      const codes = pty.raw.split(ESCAPE).slice(1);
-      expect(codes.filter((code) => /^\[[\d;]*m/.test(code))).toEqual([]);
       pty.close();
+    });
+  },
+  LIMIT,
+);
+
+test.concurrent(
+  "A terminal without colour: no colour is sent, and with colour only the sixteen that a theme sets",
+  async () => {
+    await withEveryIssueCli(async (cli) => {
+      await cli.run(["sync"]);
+      for (const env of [{ NO_COLOR: "1" }, {}] as Record<string, string>[]) {
+        const pty = new Pty(cli);
+        const child = pty.start(["review"], env);
+        await pty.pick(NAMES.unmatched);
+        const [lost, added] = env.NO_COLOR ? ["-│", "+│"] : ["- ", "+ "];
+        await pty.seeDrawn(`${lost}Repaint a rowing boat hull`);
+        await pty.seeDrawn(`${added}Repaint the rowing boat`);
+        pty.write("q");
+        expect(await child.exited).toBe(0);
+        const codes = pty.raw
+          .split(ESCAPE)
+          .flatMap((one) => /^\[([\d;]+)m/.exec(one)?.[1]!.split(";") ?? [])
+          .map(Number);
+        const colours = [...new Set(codes)].filter((one) => one > 7);
+        if (env.NO_COLOR) expect(colours).toEqual([]);
+        else expect(colours).not.toEqual([]);
+        for (const colour of colours)
+          expect([31, 32, 33, 34, 35, 36, 94]).toContain(colour);
+        pty.close();
+      }
     });
   },
   LIMIT,

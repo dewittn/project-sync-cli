@@ -1,27 +1,34 @@
 import type { TestCli } from "./test-cli.ts";
+import { VirtualScreen } from "./virtual-screen.ts";
 
 const LIMIT_MS = 20_000;
 const POLL_MS = 5;
-const KEYS_APART_MS = 10;
-const COLUMNS = 80;
-const ROWS = 24;
-const END_OF_LIST = "keeps your answers.";
-const CHOICE = /^ +(\d+) {2}(.*)$/;
+const KEYS_APART_MS = 60;
+const LISTED = /^(?:> | {2,3}| ❯ )(\d+) +(.*)$/;
+const POINTED = /^(?: ❯|>) \d/;
+
+type Cli = Pick<TestCli, "source" | "userHome" | "dir">;
 
 export class Pty {
-  readonly #cli: Pick<TestCli, "source" | "userHome" | "dir">;
+  readonly drawn: VirtualScreen;
+  readonly #cli: Cli;
   readonly #terminal: Bun.Terminal;
   #screen = "";
   #read = 0;
+  #child: Bun.Subprocess | undefined;
 
-  constructor(cli: Pick<TestCli, "source" | "userHome" | "dir">) {
+  constructor(cli: Cli, columns = 80, rows = 24) {
     this.#cli = cli;
+    this.drawn = new VirtualScreen(columns, rows);
     const decoder = new TextDecoder();
     this.#terminal = new Bun.Terminal({
-      cols: COLUMNS,
-      rows: ROWS,
-      data: (_, bytes) =>
-        void (this.#screen += decoder.decode(bytes, { stream: true })),
+      cols: columns,
+      rows,
+      data: (_, bytes) => {
+        const text = decoder.decode(bytes, { stream: true });
+        this.#screen += text;
+        this.drawn.write(text);
+      },
     });
   }
 
@@ -33,8 +40,17 @@ export class Pty {
     return Bun.stripANSI(this.#screen).replaceAll("\r\n", "\n");
   }
 
-  start(args: string[], env: Record<string, string> = {}) {
-    return this.#spawn([...this.#cli.source, ...args], env);
+  get pointed(): string {
+    return this.#rows.find((row) => POINTED.test(row)) ?? "";
+  }
+
+  get #rows(): string[] {
+    return this.drawn.text.split("\n");
+  }
+
+  start(args: string[], env: Record<string, string> = {}): Bun.Subprocess {
+    this.#child = this.#spawn([...this.#cli.source, ...args], env);
+    return this.#child;
   }
 
   async modes(): Promise<string> {
@@ -44,8 +60,21 @@ export class Pty {
     return this.#screen.slice(from).trim();
   }
 
+  resize(columns: number, rows: number): void {
+    this.drawn.resize(columns, rows);
+    this.#terminal.resize(columns, rows);
+    this.#child?.kill("SIGWINCH");
+  }
+
   write(text: string): void {
     this.#terminal.write(text);
+  }
+
+  async press(...keys: string[]): Promise<void> {
+    for (const key of keys) {
+      this.write(key);
+      await Bun.sleep(KEYS_APART_MS);
+    }
   }
 
   async see(text: string): Promise<string> {
@@ -59,41 +88,30 @@ export class Pty {
     return Bun.stripANSI(passed).replaceAll("\r\n", "\n");
   }
 
-  async pick(label: string): Promise<string> {
-    const shown = await this.see(END_OF_LIST);
-    await this.see("> ");
-    const start = shown.lastIndexOf("\n\n", shown.lastIndexOf(" 1  "));
-    const listed = shown.slice(Math.max(start, 0)).split("\n");
-    let number = "";
-    for (const line of listed) {
-      const [, found, text = line] = CHOICE.exec(line) ?? [];
-      number = found ?? number;
-      if (number && text.includes(label)) {
-        await this.enter(number);
-        return shown;
-      }
-    }
-    throw new Error(`No choice holds "${label}":\n${shown}`);
+  async seeDrawn(text: string): Promise<void> {
+    await this.until(() => this.drawn.text.includes(text), text);
   }
 
-  async type(text: string): Promise<void> {
-    await this.see("(nothing goes back):");
-    await this.see("> ");
-    await this.enter(text);
+  async pick(label: string): Promise<void> {
+    let number: string | undefined;
+    await this.until(() => {
+      if (!this.pointed) return false;
+      const listed = this.#rows.map((row) => LISTED.exec(row));
+      number = listed.find((row) => row?.[2]!.includes(label))?.[1];
+      return number !== undefined;
+    }, label);
+    await this.press(...number!, "\r");
   }
 
   async enter(text: string): Promise<void> {
-    this.write(text);
-    await this.see(text);
-    await Bun.sleep(KEYS_APART_MS);
-    this.write("\r");
+    await this.press(text, "\r");
   }
 
   async until(isDone: () => boolean, what = "more output"): Promise<void> {
     const deadline = Date.now() + LIMIT_MS;
     while (!isDone()) {
       if (Date.now() > deadline)
-        throw new Error(`Not seen: ${what}\n${this.screen}`);
+        throw new Error(`Not seen: ${what}\n${this.drawn.text}`);
       await Bun.sleep(POLL_MS);
     }
   }

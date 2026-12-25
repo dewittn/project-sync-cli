@@ -14,7 +14,7 @@
     "typecheck": "bun check --no-script",
     "lint": "bun lint --no-script --max-warnings 0 src dev lint",
     "test": "bun --no-env-file test --parallel=4 ./src ./dev",
-    "test:mirror": "PRJSYNC_TEST_NOCODB=mirror bun --no-env-file test --parallel=2 ./src/nocodb/table.test.ts ./dev/nocodb/behaviour.test.ts ./src/sync/scenarios.test.ts ./src/sync/failures.test.ts ./src/sync/issue-queue.test.ts ./src/commands/sync.test.ts ./src/commands/trial.test.ts ./src/agent/resolve.test.ts ./src/agent/replies.test.ts ./src/agent/retry.test.ts ./src/agent/owner-first.test.ts ./src/agent/outcomes.test.ts ./src/agent/session.test.ts ./src/commands/agent.test.ts ./src/commands/review.test.ts ./src/review/review.test.ts",
+    "test:mirror": "PRJSYNC_TEST_NOCODB=mirror bun --no-env-file test --parallel=2 --timeout=20000 ./src/nocodb/table.test.ts ./dev/nocodb/behaviour.test.ts ./src/sync/scenarios.test.ts ./src/sync/failures.test.ts ./src/sync/issue-queue.test.ts ./src/commands/sync.test.ts ./src/commands/trial.test.ts ./src/agent/resolve.test.ts ./src/agent/replies.test.ts ./src/agent/retry.test.ts ./src/agent/owner-first.test.ts ./src/agent/outcomes.test.ts ./src/agent/session.test.ts ./src/commands/agent.test.ts ./src/commands/review.test.ts ./src/review/ask.test.ts ./src/review/run-review.test.ts",
     "test:rebuild": "PRJSYNC_MIRROR_TESTS=1 bun --no-env-file test ./dev/mirror/mirror.test.ts",
     "try:review": "bun --no-env-file dev/review/try.ts",
     "fmt": "bun fmt --no-script src dev lint",

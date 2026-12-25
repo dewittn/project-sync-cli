@@ -8,14 +8,23 @@ import { addNumber } from "./numbered-list.ts";
 import { withTestCli } from "../../dev/cli/test-cli.ts";
 
 const PROGRAM = `import { Terminal } from "./src/prompts/terminal.ts";
-using terminal = new Terminal({ howToChoose: "Choose.", notOnTheList: "?" });
+using terminal = new Terminal({ howToChoose: "Choose.", notOnTheList: "?", tooSoon: "" });
 terminal.say("Busy.");
 Bun.sleepSync(400);
 const choices = [{ label: "one" }, { label: "two" }];
 const picked = await terminal.pick("Which?", choices, 0);
 terminal.say("Picked " + String(picked));
-const typed = await terminal.type("Words?");
-terminal.say("Typed <" + String(typed) + ">");
+`;
+
+const EARLY = `import { Terminal } from "./src/prompts/terminal.ts";
+using terminal = new Terminal({ howToChoose: "Choose.", notOnTheList: "?", tooSoon: "" });
+const choices = [{ label: "one" }, { label: "two" }];
+await terminal.pick("First?", choices, 0);
+await Bun.sleep(900);
+terminal.say("Now.");
+await Bun.sleep(60);
+const picked = await terminal.pick("Second?", choices, 0);
+terminal.say("Picked " + String(picked));
 `;
 
 function press(...pieces: string[]): Key[] {
@@ -61,7 +70,7 @@ test("a number that is not listed is never taken for a part of it", () => {
   expect(addNumber("1", "2", 12).index).toBe(11);
 });
 
-test("a key pressed while the program was busy doesn't answer the next question, and a pasted Return ends no line", async () => {
+test("a key pressed while the program was busy doesn't answer the next question", async () => {
   await withTestCli(async (cli) => {
     const file = join(cli.checkout, "probe.ts");
     await writeFile(file, PROGRAM);
@@ -75,13 +84,26 @@ test("a key pressed while the program was busy doesn't answer the next question,
     expect(pty.screen).not.toContain("Picked");
     await pty.enter("2");
     await pty.see("Picked 1");
-    await pty.see("> ");
-    pty.write("red clay\rand\r");
-    await pty.see("red clay and ");
-    await Bun.sleep(100);
-    expect(pty.screen).not.toContain("Typed");
+    expect(await child.exited).toBe(0);
+    pty.close();
+  });
+}, 30_000);
+
+test("a Return that was held back is not given to a question that came after it", async () => {
+  await withTestCli(async (cli) => {
+    const file = join(cli.checkout, "probe.ts");
+    await writeFile(file, EARLY);
+    const pty = new Pty({ ...cli, source: [process.execPath, file] });
+    const child = pty.start([]);
+    await pty.see("> 1  one");
     pty.write("\r");
-    await pty.see("Typed <red clay and>");
+    await pty.see("Now.");
+    pty.write("\r");
+    await pty.see("Second?");
+    await Bun.sleep(400);
+    expect(pty.screen).not.toContain("Picked");
+    await pty.enter("2");
+    await pty.see("Picked 1");
     expect(await child.exited).toBe(0);
     pty.close();
   });

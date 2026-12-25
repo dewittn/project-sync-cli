@@ -1,8 +1,8 @@
-import { type Background, readBackground } from "../agent/background.ts";
 import { isMissingText } from "../agent/required-text.ts";
 import { syncsStatus } from "../agent/answer.ts";
 import { holdsSecret } from "../agent/check-choice.ts";
 import { toPlainLines } from "../agent/one-line.ts";
+import type { Written } from "../nocodb/request-error.ts";
 import type { Candidate, ProjectState, RecordRef } from "../planning/plan.ts";
 import { cleanText, isSameText } from "../planning/texts.ts";
 import type { Choice } from "../sync/choices.ts";
@@ -30,6 +30,7 @@ import {
 } from "../sync/tasks.ts";
 import { isSameId, textOf } from "../sync/values.ts";
 import { type Answer, listSteps, type Step, toRequest } from "./answers.ts";
+import { type Sides, readSides } from "./sides.ts";
 import { type Search, searchRecords } from "./search.ts";
 
 export type InLock = <T>(
@@ -38,15 +39,11 @@ export type InLock = <T>(
 
 export type Item = {
   queued: QueuedIssue;
-  position: number;
-  total: number;
   question: { text: string; isFromAgent: boolean } | null;
   waitsFor: RecordRef | null;
   steps: Step[];
-  failed: Change[];
-  retried: Change[];
-  background: Background;
   notMerged: { side: "note" | "goal"; text: string }[];
+  failed: Change[];
   isTrial: boolean;
 };
 
@@ -63,7 +60,6 @@ export type Effects = {
   passedOver: RecordRef[];
   alreadyIgnored: RecordRef[];
   stopsIgnoring: boolean;
-  overwrites: boolean;
 };
 
 export type LinkCheck =
@@ -85,6 +81,7 @@ export type Outcome = { finishedBefore: FinishedChoice[] } & (
 
 type Held = { queue: Queue; records: RunRecords; decisions: Decisions };
 
+const NEW = "new";
 const NOT_CORRECTED = "It is not corrected yet.";
 const NAMED_IN_THE_REPLY: Choice["resolution"][] = ["set-status", "text"];
 
@@ -92,7 +89,6 @@ export class Review {
   readonly #inLock: InLock;
   readonly #isSecret: (text: string) => boolean;
   readonly #isTrial: boolean;
-  readonly #passed = new Set<string>();
   #held: Held | undefined;
   #first = new Set<string>();
   #answered = 0;
@@ -130,41 +126,37 @@ export class Review {
     });
   }
 
-  next(): Item | undefined {
-    const { queue, records } = this.#read();
-    const left = this.#ordered().filter(
-      (one) => !this.#passed.has(this.#nameOf(one)),
-    );
-    const isUnclearLeft = left.some(({ issue }) => isUnclear(issue));
-    const queued = left.find(
-      (one) => !isUnclearLeft || !this.#blockerOf(one.issue),
-    );
-    if (!queued) return undefined;
-    const { prepared } = queue;
-    const waitsFor = this.#blockerOf(queued.issue);
-    const steps = listSteps(queued.issue, prepared, waitsFor !== null);
-    const isFailure = queued.issue.kind === "write_failed";
-    const canRetry = isFailure && steps.some(({ kind }) => kind === "retry");
-    return {
+  list(): { queued: QueuedIssue; waitsFor: RecordRef | null }[] {
+    return this.#ordered().map((queued) => ({
       queued,
-      position: this.#passed.size + 1,
-      total: this.#passed.size + left.length,
-      question: readQuestion(queued, records),
-      waitsFor,
-      steps,
-      failed: isFailure ? records.journal.failedChanges(queued.issue) : [],
-      retried: canRetry
-        ? planned(this.#read(), queued, toRequest(queued, { kind: "retry" }))
-            .changes
-        : [],
-      background: readBackground(prepared.input),
-      notMerged: findNotMerged(queue, queued),
-      isTrial: this.#isTrial,
-    };
+      waitsFor: this.#blockerOf(queued.issue),
+    }));
   }
 
-  skip({ queued }: Item): void {
-    this.#passed.add(this.#nameOf(queued));
+  itemOf(id: string): Item | undefined {
+    const queued = this.#ordered().find((one) => one.id === id);
+    return queued && this.#toItem(queued);
+  }
+
+  sides(about: Parameters<typeof readSides>[1]): Sides {
+    return readSides(this.#read().queue.prepared, about);
+  }
+
+  #toItem(queued: QueuedIssue): Item {
+    const { queue, records } = this.#read();
+    const waitsFor = this.#blockerOf(queued.issue);
+    return {
+      queued,
+      question: readQuestion(queued, records),
+      waitsFor,
+      steps: listSteps(queued.issue, queue.prepared, waitsFor !== null),
+      notMerged: findNotMerged(queue, queued),
+      failed:
+        queued.issue.kind === "write_failed"
+          ? records.journal.failedChanges(queued.issue)
+          : [],
+      isTrial: this.#isTrial,
+    };
   }
 
   search({ queued }: Item, words: string): Search {
@@ -185,10 +177,7 @@ export class Review {
     return isMissingText(text) ? "no words" : null;
   }
 
-  async check(
-    { queued }: Item,
-    answer: Answer & { kind: "link" | "link project" },
-  ): Promise<LinkCheck> {
+  async check({ queued }: Item, answer: Answer): Promise<LinkCheck> {
     const held = this.#read();
     const { queue } = held;
     if (answer.kind === "link" && !answer.candidate.canLink)
@@ -213,29 +202,29 @@ export class Review {
         ...passedOver,
       ].filter((record) => this.isIgnored(record)),
       stopsIgnoring,
-      overwrites: [...changes, ...leftOut].some(isOverwriting),
     };
   }
 
-  changedBy(finished: FinishedChoice, listed: Change[] = []): Changed {
+  changedBy(finished: FinishedChoice, seen?: Change[]): Changed {
     const { journal } = this.#read().records;
     const { resolution } = finished.choice;
-    if (NAMED_IN_THE_REPLY.includes(resolution))
-      return { sure: [], unsure: [] };
+    const isNamed = ({ action }: Change) =>
+      NAMED_IN_THE_REPLY.includes(resolution) || action === resolution;
     const changes = journal
       .changesFor(finished)
-      .filter(({ change }) => change.action !== resolution);
-    const [sure, unsure] = (["yes", "maybe"] as const).map((wanted) =>
-      changes
-        .filter(({ written }) => written === wanted)
-        .flatMap(({ change }) => withoutListed(change, listed)),
-    ) as [Change[], Change[]];
-    return { sure, unsure };
+      .filter(({ change }) => seen !== undefined || !isNamed(change));
+    const those = (wanted: Written) =>
+      changes.flatMap(({ change, written }) =>
+        written === wanted ? [change] : [],
+      );
+    return {
+      sure: those("yes").flatMap((one) => withoutListed(one, seen ?? [])),
+      unsure: those("maybe"),
+    };
   }
 
   async answer(item: Item, answer: Answer): Promise<Outcome> {
     const { queued } = item;
-    const listed = answer.kind === "retry" ? item.retried : answer.listed;
     const { asked, pick, ignoresRecord } = toRequest(queued, givenBy(answer));
     const { facts: seen } = await drawIssue(this.#read().queue, queued, pick);
     const isCorrection =
@@ -258,14 +247,14 @@ export class Review {
       const { listing, prepared } = settled.queue;
       await run.finishChoice(listing, prepared.plan.report);
       this.#hold(settled.queue, settled.decisions, records);
-      return this.#conclude(item, settled, listed);
+      return this.#conclude(item, settled, answer.listed);
     });
   }
 
   #conclude(item: Item, settled: Settled, listed?: Change[]): Outcome {
     const { finished: finishedBefore, chosen, refusal } = settled;
     if (chosen) {
-      this.#noteOutcome(item, settled, chosen);
+      this.#noteOutcome(settled, chosen);
       const isStillOpen = this.#ordered().some(
         ({ id }) => id === item.queued.id,
       );
@@ -281,29 +270,16 @@ export class Review {
     if (refusal?.kind === "changed") return { kind: "changed", finishedBefore };
     if (refusal?.kind === "not allowed")
       return { kind: "not corrected", finishedBefore };
-    this.skip(item);
     return { kind: "gone", finishedBefore };
   }
 
-  #noteOutcome(
-    item: Item,
-    { added }: Settled,
-    { choice, end }: FinishedChoice,
-  ): void {
-    if (end.outcome === "dropped") return;
-    this.skip(item);
-    if (end.outcome === "done") {
-      this.#answered++;
-      const merged = added.filter(
-        ({ issue }) =>
-          isMerge(issue) && issue.project.id === choice.project?.id,
-      );
-      this.#first = new Set(merged.map(({ id }) => id));
-      return;
-    }
-    for (const one of added)
-      if (one.issue.project?.id === choice.project?.id)
-        this.#passed.add(this.#nameOf(one));
+  #noteOutcome({ added }: Settled, { choice, end }: FinishedChoice): void {
+    if (end.outcome !== "done") return;
+    this.#answered++;
+    const merged = added.filter(
+      ({ issue }) => isMerge(issue) && issue.project.id === choice.project?.id,
+    );
+    this.#first = new Set(merged.map(({ id }) => id));
   }
 
   #ordered(): QueuedIssue[] {
@@ -315,10 +291,6 @@ export class Review {
       ...others.filter(({ issue }) => !isMerge(issue)),
       ...others.filter(({ issue }) => isMerge(issue)),
     ];
-  }
-
-  #nameOf({ id, issue }: QueuedIssue): string {
-    return this.#blockerOf(issue) ? `${id} while it waits` : id;
   }
 
   #blockerOf(issue: QueuedIssue["issue"]): RecordRef | null {
@@ -348,10 +320,6 @@ export class Review {
     if (!this.#held) throw new Error("The review was not loaded.");
     return this.#held;
   }
-}
-
-function isUnclear({ kind }: QueuedIssue["issue"]): boolean {
-  return kind === "unclear_creation";
 }
 
 function findNotMerged(
@@ -434,11 +402,16 @@ function planned(
 function withoutListed(change: Change, listed: Change[]): Change[] {
   const isListed = ([field, value]: [string, unknown]) =>
     listed.some(
-      ({ side, recordId, new: next }) =>
+      ({ side, action, projectId, recordId, old, new: next }) =>
         side === change.side &&
-        (side === "things" || isSameId(recordId, change.recordId)) &&
+        action === change.action &&
+        isSameId(
+          side === "things" ? projectId : (recordId ?? NEW),
+          side === "things" ? change.projectId : (change.recordId ?? NEW),
+        ) &&
         field in next &&
-        isSameValue(next[field], value),
+        isSameValue(next[field], value) &&
+        isSameValue(old[field] ?? "", change.old[field] ?? ""),
     );
   const left = Object.entries(change.new).filter((one) => !isListed(one));
   return left.length ? [{ ...change, new: Object.fromEntries(left) }] : [];
@@ -448,13 +421,6 @@ function isSameValue(one: unknown, other: unknown): boolean {
   const toText = (value: unknown) =>
     JSON.stringify(Array.isArray(value) ? value.toSorted() : value);
   return toText(one) === toText(other);
-}
-
-function isOverwriting({ old }: Change): boolean {
-  return Object.entries(old).some(
-    ([field, value]) =>
-      field !== "tags" && typeof value === "string" && value.trim() !== "",
-  );
 }
 
 function describeHolder(

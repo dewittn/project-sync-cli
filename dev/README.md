@@ -22,7 +22,9 @@ The files that `test:mirror` names in `package.json` are written once and run at
 
 `withTestCli` in `cli/test-cli.ts` runs `prjsync` from a copy of the source in a scratch folder, so its default home folder is a scratch folder too. `withSyncCli` in `cli/sync-cli.ts` adds a table, a config and a decisions file.
 
-`walkThrough` in `review/scripted-review.ts` runs a review on a `World` with a list of answers, each a part of the label to choose. A function in the list runs while the question is on screen. `Pty` in `cli/pty.ts` runs `prjsync` in a terminal of its own, 80 columns wide, and types. It sends Return apart from the text before it, because prjsync takes the two together for a paste.
+`walkThrough` in `review/scripted-review.ts` runs a review on a `World` with a list of answers, each a part of the label to choose. A function in the list runs while the question is on screen. `ScriptedCanvas` in `review/scripted-canvas.ts` keeps every frame that was drawn. `readMarks` in `review/read-marks.ts` reads the marks from a frame, and `compareMarks` in `review/compare-marks.ts` compares them with the journal.
+
+`Pty` in `cli/pty.ts` runs `prjsync` in a terminal of its own, 80 columns wide unless told otherwise, and presses keys. `VirtualScreen` in `cli/virtual-screen.ts` works out what the window shows. `pick` chooses the line that holds a text.
 
 `isTrial: true` puts a `World`, `withSyncCli` or `withEveryIssueCli` in trial, on a table named `Projects Testing`. `rename` of a test table changes its name on the server. `after` gives a second `World` the Things and the records of an earlier one, to show what a trial leaves behind.
 

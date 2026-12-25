@@ -257,8 +257,14 @@ invented commands and checks that only what an issue named can change.
 `prjsync review` is the owner's way into the open issues, and `sync` offers it
 once, after its work. `src/review/review.ts` is the session without a terminal:
 it holds the queue as it was last read and gives each answer to `settleIssue`,
-the code of `resolve`. It writes nothing itself. `walk.ts` asks the questions
-against a `Screen`, and `src/prompts/terminal.ts` is the real one.
+the code of `resolve`. It writes nothing itself. `run-review.ts` shows the list
+and saves the answers, and `ask.ts` asks one question. Both draw on a `Canvas`,
+and `src/prompts/terminal.ts` is the real one.
+
+- What the screen marks as new or lost is what is written. `preview.ts` takes the
+  marks from `review.check`, the same check an answer goes through, and never
+  works them out itself. `any-answers.test.ts` compares the marks with the journal
+  for random questions, so run it after every change to a preview or a choice.
 
 - The lock is taken for one answer at a time, never while a question is on
   screen. `settleIssue` compares the facts of the item as it was drawn with what
@@ -270,16 +276,31 @@ against a `Screen`, and `src/prompts/terminal.ts` is the real one.
 - All wording is in `src/review/wording.ts`, except the outcome of an answer,
   which only `src/agent/describe-choice.ts` words. "Issue", "candidate" and
   "resolve" never appear on screen. A test checks that.
-- The terminal is in raw mode for the whole review. An answer in progress is
+- The terminal is in raw mode and on its second screen for the whole review. The
+  summary is printed on the ordinary one at the end. An answer in progress is
   finished first, however many signals come: the shell and the terminal each
-  send one when a window is closed. After SIGKILL the terminal stays raw until
-  the shell resets it.
+  send one when a window is closed. After SIGKILL the terminal stays as it was in
+  the review until `reset` is run.
 - Only a key that is pressed answers. A Return counts when it arrives alone, or
   in one piece with nothing but a number of the list, as over a slow connection.
-  Every other piece with a line break is a paste. Keys that came before the line
-  with `>` was drawn are dropped.
+  Every other piece with a line break is a paste. Keys that came before the
+  question was drawn are dropped. In `return-gate.ts` a Return counts only when no
+  other Return came in the 700 ms before it, so one long press does one thing. From
+  700 to 2500 ms it waits 150 ms, to see whether a slow repeat follows. A stop
+  delivers a Return that waits, so that answer is still carried out.
+  While a Return is ignored, the last line says so.
 - After an answer, `changedBy` in `review.ts` takes what was changed from the
-  journal, and the screen names what no question listed before.
+  journal, and the screen names what wasn't marked before. `howMuchIsSeen` in
+  `draw.ts` says what the window had room for. A text that is replaced and was cut
+  is asked about once more. When more was cut, everything is named afterwards, and
+  the summary at the end repeats it. Whatever is cut ends in `…`, with a key that
+  shows the whole. In the table the signs of the hidden lines follow it.
+- `line-diff.ts` compares indentation and empty lines too, because a sync writes
+  them. An empty line has no mark of its own next to a line with the same mark.
+- `draw.ts` and `draw-table.ts` turn a question into rows and decide nothing. Every
+  mark has a sign as well as a colour: `-`, `+`, `≠`, `❯`, `✓`. Without colour the
+  first two are `-│` and `+│`, or they would look like items of a list. The colours
+  are the terminal's own, never white or black, so a light background works too.
 - A text that a link has just merged is the next item. Other merges come last.
 - On screen a failed request is told without its method and address, by
   `withoutRequest`. The journal, the log and the agent's reply keep them.
@@ -288,7 +309,8 @@ against a `Screen`, and `src/prompts/terminal.ts` is the real one.
   pushes the question off the screen.
 - Text from the data goes through `toSafeText`, so it can't move the cursor.
 - After a change to `src/review/` or `src/sync/settle.ts`, `killed-review.test.ts`
-  matters most: it stops every kind of answer at every write and every record.
+  and `any-answers.test.ts` matter most. The first kills and stops every kind of
+  answer at every write and every record.
 
 ## Layout
 
@@ -303,8 +325,10 @@ against a `Screen`, and `src/prompts/terminal.ts` is the real one.
 - `src/things/`: the Things adapter. `things.ts` is what other code uses
 - `src/agent/`: the replies, the check of a choice, the report, and the rules in
   `rules.md`, which the owner edits
-- `src/review/`: the owner's walk through what is open, its search and its wording
-- `src/output/` and `src/prompts/`: what is printed and logged, and questions
+- `src/review/`: the owner's list of what is open, the questions, their preview,
+  the search and the wording
+- `src/output/`: what is printed and logged
+- `src/prompts/`: the terminal, its keys and menus
 - `dev/`: the test environment. See `dev/README.md`.
 
 ## Rules

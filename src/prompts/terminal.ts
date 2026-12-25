@@ -1,40 +1,44 @@
-import { type Key, Keys } from "./keys.ts";
-import { editLine, EMPTY_LINE, type Line } from "./line-editor.ts";
-import { addNumber, type Marked, moveMark } from "./numbered-list.ts";
 import {
-  shorten,
-  takeEnd,
-  takeStart,
-  toSafeText,
-  widthOf,
-  wrap,
-} from "./text-width.ts";
+  type Canvas,
+  CLOSE_CANVAS,
+  OPEN_CANVAS,
+  toFrame,
+  type View,
+} from "./canvas.ts";
+import { type Key, Keys } from "./keys.ts";
+import { isReturn } from "./menu.ts";
+import { ReturnGate, TOO_SOON_MS } from "./return-gate.ts";
+import { help } from "./styled.ts";
+import { addNumber, type Marked, moveMark } from "./numbered-list.ts";
+import { shorten, toSafeText, wrap } from "./text-width.ts";
 
 export const STOP = Symbol("stop");
 export type Stop = typeof STOP;
-export type Choice = { label: string; detail?: string };
+export type Choice = { label: string };
 
 export type Screen = {
   readonly isStopped: boolean;
   say: (text: string) => void;
-  wait: (text: string, ifStopped: string) => void;
   pick: (
     question: string,
     choices: Choice[],
     marked: number,
   ) => Promise<number | Stop>;
-  type: (question: string) => Promise<string | Stop>;
+  openCanvas: (hasColour: boolean) => Canvas;
 };
 
 export type ScreenWords = {
   howToChoose: string;
   notOnTheList: string;
+  tooSoon: string;
 };
 
+type OnKey<T> = (key: Key, answer: (value: T) => void) => void;
 type Asked = { onKey: (key: Key) => void; stop: () => void };
 
 const MAX_COLUMNS = 100;
 const DEFAULT_COLUMNS = 80;
+const DEFAULT_ROWS = 24;
 const PROMPT = "> ";
 const START_OF_LINE = "\r\u001b[K";
 const PASTE_ON = "\u001b[?2004h";
@@ -43,11 +47,14 @@ const OLD_INPUT_MS = 50;
 
 export class Terminal implements Screen {
   readonly #keys: Keys;
+  readonly #returns = new ReturnGate();
   readonly #screen = process.stdout;
   readonly #words: ScreenWords;
   #asked: Asked | undefined;
   #isStopped = false;
-  #ifStopped = "";
+  #closeCanvas: (() => void) | undefined;
+  #stopCanvas: (() => void) | undefined;
+  #sayTooSoon: (() => void) | undefined;
 
   constructor(words: ScreenWords) {
     this.#words = words;
@@ -67,20 +74,16 @@ export class Terminal implements Screen {
   readonly #end = (): void => this.stop();
 
   stop(): void {
+    this.#returns.flush();
     const isWaiting = !this.#asked && !this.#isStopped;
     this.#isStopped = true;
-    if (isWaiting && this.#ifStopped) this.say(this.#ifStopped);
+    if (isWaiting) this.#stopCanvas?.();
     this.#asked?.stop();
   }
 
   say(text: string): void {
     const width = Math.min(this.#columns, MAX_COLUMNS);
     this.#screen.write(`${wrap(toSafeText(text), width)}\n`);
-  }
-
-  wait(text: string, ifStopped: string): void {
-    this.#ifStopped = ifStopped;
-    this.say(text);
   }
 
   async pick(
@@ -90,19 +93,10 @@ export class Terminal implements Screen {
   ): Promise<number | Stop> {
     if (this.#isStopped) return STOP;
     const digits = String(choices.length).length;
-    const listed = choices.flatMap(({ label, detail }, index) => [
-      `  ${String(index + 1).padStart(digits)}  ${label}`,
-      ...(detail ? [`${" ".repeat(digits + 6)}${detail}`] : []),
-    ]);
-    this.say(
-      [
-        question,
-        ...(question.trim().includes("\n") ? [""] : []),
-        ...listed,
-        "",
-        this.#words.howToChoose,
-      ].join("\n"),
+    const listed = choices.map(
+      ({ label }, index) => `  ${String(index + 1).padStart(digits)}  ${label}`,
     );
+    this.say([question, ...listed, "", this.#words.howToChoose].join("\n"));
     let mark: Marked = { typed: "", index: marked };
     const draw = () => {
       const { typed, index } = mark;
@@ -110,7 +104,9 @@ export class Terminal implements Screen {
         index === undefined
           ? typed && `${typed} ${this.#words.notOnTheList}`
           : `${index + 1}  ${choices[index]!.label}`;
-      this.#drawLine(shorten(toSafeText(text), this.#room), "");
+      this.#screen.write(
+        `${START_OF_LINE}${PROMPT}${shorten(toSafeText(text), this.#room)}`,
+      );
     };
     return this.#ask<number>(draw, (key, answer) => {
       if (key.number) {
@@ -127,35 +123,89 @@ export class Terminal implements Screen {
     });
   }
 
-  async type(question: string): Promise<string | Stop> {
-    if (this.#isStopped) return STOP;
-    this.say(`\n${question}`);
-    let line: Line = EMPTY_LINE;
-    const draw = () => this.#drawTyped(line);
-    return this.#ask<string>(draw, (key, answer) => {
-      if (isReturn(key) && !key.isPasted)
-        return answer((line.before + line.after).trim());
-      line = editLine(line, key);
-      draw();
+  openCanvas(hasColour: boolean): Canvas {
+    let view: View = () => [];
+    let atStop: View | undefined;
+    const size = () => ({
+      columns: this.#columns,
+      rows: this.#screen.rows || DEFAULT_ROWS,
     });
+    let tooSoon: ReturnType<typeof setTimeout> | undefined;
+    const draw: View = (now) =>
+      tooSoon
+        ? [...view(now).slice(0, -1), [help(` ${this.#words.tooSoon}`)]]
+        : view(now);
+    const redraw = () => this.#screen.write(toFrame(draw, size(), hasColour));
+    const forget = () => {
+      clearTimeout(tooSoon);
+      tooSoon = undefined;
+    };
+    this.#sayTooSoon = () => {
+      forget();
+      tooSoon = setTimeout(() => {
+        forget();
+        redraw();
+      }, TOO_SOON_MS);
+      redraw();
+    };
+    const show = (next: View) => {
+      forget();
+      view = next;
+      redraw();
+    };
+    this.#screen.write(OPEN_CANVAS);
+    this.#screen.on("resize", redraw);
+    this.#stopCanvas = () => atStop && show(atStop);
+    this.#closeCanvas = () => {
+      forget();
+      this.#sayTooSoon = undefined;
+      this.#screen.off("resize", redraw);
+      this.#screen.write(CLOSE_CANVAS);
+      this.#closeCanvas = undefined;
+      this.#stopCanvas = undefined;
+    };
+    const isStopped = () => this.#isStopped;
+    return {
+      get isStopped() {
+        return isStopped();
+      },
+      show: (next, ifStopped) => {
+        atStop = ifStopped;
+        show(isStopped() ? ifStopped : next);
+      },
+      ask: <T>(next: View, onKey: OnKey<T>) => {
+        if (isStopped()) return Promise.resolve(STOP);
+        atStop = undefined;
+        return this.#ask<T>(
+          () => show(next),
+          (key, answer) => {
+            forget();
+            onKey(key, answer);
+            redraw();
+          },
+          "",
+        );
+      },
+      redraw,
+      close: () => this.#closeCanvas?.(),
+    };
   }
 
   [Symbol.dispose](): void {
+    this.#closeCanvas?.();
     this.#screen.write(PASTE_OFF);
     this.#keys.close();
+    this.#returns.close();
     this.#screen.on("error", ignore);
     this.#screen.off("error", this.#end);
   }
 
-  #ask<T>(
-    draw: () => void,
-    onKey: (key: Key, answer: (value: T) => void) => void,
-  ): Promise<T | Stop> {
+  #ask<T>(draw: () => void, onKey: OnKey<T>, ending = "\n"): Promise<T | Stop> {
     return new Promise((resolve) => {
       const end = (value: T | Stop) => {
         if (!this.#asked) return;
         this.#asked = undefined;
-        this.#screen.write("\n");
+        this.#screen.write(ending);
         resolve(value);
       };
       const asked: Asked = { onKey: ignore, stop: () => end(STOP) };
@@ -171,20 +221,14 @@ export class Terminal implements Screen {
   readonly #receive = (key: Key): void => {
     if (key.isCtrl && (key.name === "c" || key.name === "d"))
       return this.stop();
-    this.#asked?.onKey(key);
+    const asked = this.#asked;
+    const onKey = asked?.onKey;
+    const passed = this.#returns.pass(key, () => {
+      if (asked && this.#asked === asked && asked.onKey === onKey)
+        asked.onKey(key);
+    });
+    if (passed === "ignored" && asked && onKey !== ignore) this.#sayTooSoon?.();
   };
-
-  #drawTyped({ before, after }: Line): void {
-    const shown = takeEnd(before, this.#room);
-    this.#drawLine(shown, takeStart(after, this.#room - widthOf(shown)));
-  }
-
-  #drawLine(before: string, after: string): void {
-    const back = widthOf(after);
-    this.#screen.write(
-      `${START_OF_LINE}${PROMPT}${before}${after}${back ? `\u001b[${back}D` : ""}`,
-    );
-  }
 
   get #columns(): number {
     return this.#screen.columns || DEFAULT_COLUMNS;
@@ -196,7 +240,3 @@ export class Terminal implements Screen {
 }
 
 function ignore(): void {}
-
-function isReturn({ name }: Key): boolean {
-  return name === "return" || name === "enter";
-}
