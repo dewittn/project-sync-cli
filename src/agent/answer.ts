@@ -11,7 +11,7 @@ import { checkChoice, type GivenOptions, isRepeated } from "./check-choice.ts";
 import type { Reply } from "./render-reply.ts";
 import { replyToChoice, replyToSync } from "./replies.ts";
 
-type Show = (reply: Reply) => void;
+type Show = (reply: Reply) => Promise<boolean>;
 
 type GivenChoice = GivenOptions & {
   issueId: string | undefined;
@@ -40,9 +40,10 @@ export async function answerSync(
     by: "agent",
     readDecisions,
     present: async (result, queue) => {
-      show(replyToSync(result, queue, records));
+      const isShown = await show(replyToSync(result, queue, records));
       const [first] = queue.open;
-      if (first) await records.ids.markShown(first.id, first.facts, run.stamp);
+      if (first && isShown)
+        await records.ids.markShown(first.id, first.facts, run.stamp);
       return result;
     },
   });
@@ -93,9 +94,10 @@ export async function answerChoice(
   });
   const { listing, prepared } = settled.queue;
   await run.finishChoice(listing, prepared.plan.report);
-  show(replyToChoice(settled, records, by === "agent"));
+  const isShown = await show(replyToChoice(settled, records, by === "agent"));
   const { shown } = settled;
-  if (shown) await records.ids.markShown(shown.id, shown.facts, run.stamp);
+  if (shown && isShown)
+    await records.ids.markShown(shown.id, shown.facts, run.stamp);
 }
 
 export function syncsStatus(records: RunRecords): boolean {

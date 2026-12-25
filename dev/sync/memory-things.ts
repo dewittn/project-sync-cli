@@ -28,7 +28,7 @@ export type MemoryThings = {
   breakOn: (args: JsonObject) => string | undefined;
   project: (title: string) => ThingsItem | undefined;
   change: (args: JsonObject) => Promise<void>;
-  source: (kill: KillSwitch) => ThingsSource;
+  source: (kill: KillSwitch, isTrial?: boolean) => ThingsSource;
 };
 
 export function openMemoryThings(
@@ -54,7 +54,7 @@ export function openMemoryThings(
           type === "project" && attributes.title === title,
       ),
     change: async (args) => void (await tools.createOrUpdateItems(args)),
-    source: (kill) => toSource(callerFor(kill)),
+    source: (kill, isTrial = false) => toSource(callerFor(kill), isTrial),
   };
   return memory;
 
@@ -98,8 +98,11 @@ function without(ignored: string | null, args: JsonObject): JsonObject {
   };
 }
 
-function toSource(caller: ToolCaller): ThingsSource {
-  const writer = new ProjectWriter(caller, SHORT_DELAYS_MS);
+function toSource(caller: ToolCaller, isTrial: boolean): ThingsSource {
+  const writer = new ProjectWriter(caller, {
+    isTrial,
+    retryDelaysMs: SHORT_DELAYS_MS,
+  });
   return {
     readProjects: () => readProjects(caller),
     readCreatedSince: (start) => readCreatedSince(caller, start),

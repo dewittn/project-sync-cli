@@ -1,17 +1,16 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with
-code in this repository.
+Guidance for Claude Code (claude.ai/code) in this repository.
 
 ## Project Overview
 
 prjsync - A Bun and TypeScript CLI that synchronizes projects between Things 3
-(macOS task manager) and a NocoDB table. It is being rebuilt: `README.md`,
-`docs/` and the release workflow still describe the old Deno version.
+(macOS task manager) and a NocoDB table. `docs/README.md` describes how it
+works for the people who use it. Keep it right when a command or setting changes.
 
 ## The gate
 
-`bun run check` runs the type check, the linter and the tests. Run it after
+`bun run check` runs `typecheck`, `lint` and `test`. Run it after
 every change. It needs Bun 1.5 and `bun install`, and nothing else: no
 container, token or export file.
 
@@ -20,9 +19,6 @@ container, token or export file.
 | Command                 | What it does                                                          |
 | ----------------------- | --------------------------------------------------------------------- |
 | `bun run check`         | The gate                                                              |
-| `bun run typecheck`     | Only the type check                                                   |
-| `bun run lint`          | Only the linter                                                       |
-| `bun run test`          | Only the tests                                                        |
 | `bun run test:mirror`   | The client's and the sync's tests on the local NocoDB (`dev/README.md`) |
 | `bun run test:rebuild`  | The rebuild's tests. Rebuilds the local NocoDB twice, in 80 seconds   |
 | `bun run try:review`    | A review on made-up data, for a person at a terminal                  |
@@ -30,8 +26,6 @@ container, token or export file.
 | `bun run start test`    | Runs `prjsync test` from source. Any command and options can follow   |
 | `bun run build`         | Makes `dist/prjsync`, which uses test data only                       |
 | `bun run build:release` | Makes `dist/release/prjsync`, which uses REAL data. Never run it here |
-
-`bun check` without `run` also starts the whole gate.
 
 ## Test data and real data
 
@@ -47,9 +41,7 @@ does not open Things, so not `test`.
   other hosts.
 - `src/things/server.ts` is the only place that starts a program. It starts the
   fake server unless this is a release build. The server has a process group of
-  its own, because Ctrl-C and a closed window go to a whole group and would end
-  it in the middle of a change. It ends when prjsync does, because its input is
-  closed then.
+  its own, or Ctrl-C would end it in the middle of a change.
 - The linter allows only the members of `process` and `import.meta` on its list.
   Others start programs or load code. Only `src/home/` may also use `process.on`,
   `off`, `exit`, and `kill` with the signal 0, for the lock of a run.
@@ -57,11 +49,35 @@ does not open Things, so not `test`.
   import elsewhere in `src/`. That catches honest mistakes, not code written to
   get past it, so read every change with this in mind.
 
-The model test in `dev/model-test/` sends cases with real projects to a model.
-`model-client.ts` is its only network code. It refuses any address but
-`127.0.0.1` and `localhost`, ignores proxies and follows no redirect. Its key
-follows the rule for the token: never shown, never saved. Don't start the test
-against the real model unless the owner asks.
+The model test in `dev/model-test/` sends cases with real projects to a model on
+this Mac only. Its key is never shown or saved. Don't start it against the real
+model unless the owner asks.
+
+## The trial
+
+A release is in trial until `prjsync config --trial off`. `Settings.isTrial`
+decides it, and no flag or variable may change it for one run.
+
+- `checkTable` in `src/trial.ts` stops a run on a table that isn't named
+  `Projects Testing`, and `Table.#write` checks again before the first write. The
+  name comes from the server, never from the config.
+- `ProjectWriter.#change` refuses every change to Things, but none should get that
+  far. `allowedTasks` in `src/sync/tasks.ts` moves the steps for Things to
+  `leftOut`. Every new way to make a task has to go through it.
+- A step left out is neither done nor failed. The journal has it as `left out`,
+  which only the report reads. The pair then remembers the note as the last text
+  of both sides, so the next trial lists it again instead of merging again.
+- Records are in `trial/`, decisions in `prjsync-trial-decisions.md`, and issue
+  ids start with `t`. Nothing of a trial may be read outside it.
+- No text may say that Things was changed or will be. The two `trial.test.ts`
+  check all of this.
+
+## A release
+
+Publishing a GitHub release runs `.github/workflows/release.yml`. Its tag is `v`
+and the version in `package.json`. `dev/release/` tests the workflow's rules and
+`install.sh`. Pin an outside action to a full commit hash, with its version in the
+step's name.
 
 ## The token
 
@@ -134,8 +150,6 @@ fields.
 - `src/planning/similarity.ts` scores titles. Numbers that differ make two
   projects. A question too many is cheap and a duplicate is not, so the
   threshold is 0.4. The table of cases in its test shows what falls where.
-- Two settings are only in `config.json`: `similarityThreshold` (0.4) and
-  `maxNewThingsProjects` (5).
 
 ## A sync
 
@@ -162,31 +176,20 @@ matching. These rules keep it safe to kill and to repeat:
   text that was only sent: the next run would copy a damaged text back.
 - Ctrl-C lets the project in progress finish, and a second one ends the program.
   Whatever stops a run, the message says how many changes were made.
-- Every failed write is in `prjsync.log`, for `sync`, `resolve` and `review`. It
-  goes there in `carry-out.ts`: the request, the status and `written`, never what
-  the server said. A title with a part of the token is left out. For Things the log names the change in the journal, which has
-  the reason.
+- Every failed write goes to `prjsync.log` in `carry-out.ts`, never with what the
+  server said. What a sync or a choice did is shown with `Report.outcome`, which
+  logs it when the output is closed.
 - `sync.lock` is locked by macOS while a run lives, so a killed run frees it.
 - A record that can't be written (full disk) stops the whole run.
 
-Five limits are known and accepted:
+The limits in `docs/README.md` are known and accepted, and so are two more:
 
-- When a text was written but the run didn't learn it (a lost answer, a kill), and
-  the owner then puts exactly the old text back on that side, the next run takes
-  that side for the unedited one.
-- `sync.lock` is in the home folder, so two home folders can sync the same table
-  at the same time.
-- The journal and the last synced texts are on one Mac. Two Macs that sync the
-  same table can overwrite an edit or make a project twice, so always sync from
-  the same one.
 - An edit of the decisions file in the instant before a new choice doesn't stop it.
 - A sync that is killed loses its list of other items that Things changed.
 
-All records are lines of JSON that are only added to, in the home folder. The
-owner's decisions are in `prjsync-decisions.md`, in the folder set with
-`prjsync config --decisions-folder`. A line that means nothing stops the run,
-except one that starts with `>`, and so does a file without a section. Ids and
-keys that match nothing are only mentioned. Outside a release build the folder
+All records are lines of JSON that are only added to, in the home folder. In the
+decisions file a line that means nothing stops the run, except one that starts
+with `>`, and so does a file without a section. Outside a release build its folder
 must be inside the test home folder.
 
 After a change to `src/sync/`, `interrupted-run.test.ts` and
@@ -291,21 +294,18 @@ against a `Screen`, and `src/prompts/terminal.ts` is the real one.
 
 - `src/main.ts`: reads the arguments and starts a command
 - `src/session.ts`: what every command goes through to get settings and the table
-- `src/commands/`: `config`, `map`, `report`, `resolve`, `review`, `status`,
-  `sync`, `test`
+- `src/commands/`: one file for each command
+- `src/trial.ts`: the trial's table, and what is said about it
 - `src/sync/`: carries the plan out, and keeps the records of every run
 - `src/settings/`: the config file, and flag, variable, file, default in that order
 - `src/nocodb/`: the client
 - `src/planning/`: decides what a sync should change
 - `src/things/`: the Things adapter. `things.ts` is what other code uses
-- `src/agent/`: the replies in Markdown and JSON, the commands an issue offers,
-  the check of a choice, the report, and the rules in `rules.md`, which the owner
-  edits
-- `src/output/`: result, progress, warnings, errors and `prjsync.log`
+- `src/agent/`: the replies, the check of a choice, the report, and the rules in
+  `rules.md`, which the owner edits
 - `src/review/`: the owner's walk through what is open, its search and its wording
-- `src/prompts/`: questions in the terminal, for `config`, `map` and the review
-- `dev/`: the local NocoDB, the fake NocoDB, the fake Things server, the
-  scenarios and the model test. See `dev/README.md`.
+- `src/output/` and `src/prompts/`: what is printed and logged, and questions
+- `dev/`: the test environment. See `dev/README.md`.
 
 ## Rules
 

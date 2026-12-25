@@ -18,6 +18,8 @@ import {
   nameRecord,
   nameSubject,
 } from "./describe-choice.ts";
+import { LEFT_OUT } from "../trial.ts";
+import { describeLeftOut } from "./left-out.ts";
 import { inQuotes, toOneLine } from "./one-line.ts";
 
 export type ReportItem = { text: string; details?: string[] };
@@ -73,6 +75,10 @@ export function buildReport(records: RunRecords): ReportView {
     { heading: "Commands that stopped", items: stoppedItems(facts) },
     { heading: "Created in NocoDB", items: createdItems(facts, "nocodb") },
     { heading: "Created in Things", items: createdItems(facts, "things") },
+    {
+      heading: LEFT_OUT,
+      items: facts.leftOut.map(describeLeftOut).map(asItem),
+    },
     ...describePlanReport(findReport(facts)),
     {
       heading: "Also changed by Things",

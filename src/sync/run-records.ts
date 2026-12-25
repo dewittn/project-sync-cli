@@ -8,11 +8,13 @@ import {
   type JournalEntry,
   type TakeStamp,
 } from "./journal.ts";
+import { inTrial, type RecordFile } from "../home/files.ts";
 import { JsonLines, type RecordsHome } from "./json-lines.ts";
 import { type MergeEntry, Merges } from "./merges.ts";
 import type { DoneBefore } from "./pass.ts";
 import type {
   AlsoChanged,
+  Change,
   Counts,
   DeferredIssue,
   SyncIssue,
@@ -47,6 +49,8 @@ type StartedEntry = Extract<RunEntry, { event: "started" }>;
 type IssueEntry = Stamp & { question: string | null; issue: SyncIssue };
 type TextEntry = Stamp & SyncedTexts & { table: string };
 
+export type RecordsOf = { table: string; isTrial: boolean };
+
 export type RunScope = { onlyProject: string | null; syncsStatus: boolean };
 
 export type Listing = { issues: SyncIssue[]; deferred: DeferredIssue[] };
@@ -72,6 +76,7 @@ export type Session = {
   earlier: LastRun[];
   choices: EndedChoice[];
   created: CreatedItem[];
+  leftOut: Change[];
   alsoChanged: AlsoChanged[];
   stoppedChoices: string[];
   notWritten: SyncIssue[];
@@ -92,34 +97,42 @@ export class RunRecords {
   readonly merges: Merges;
   readonly choices: Choices;
   readonly ids: IssueIds;
+  readonly isTrial: boolean;
   readonly #files: Files;
   readonly #table: string;
   readonly #clock: Clock;
 
-  private constructor(files: Files, table: string, clock: Clock) {
+  private constructor(
+    files: Files,
+    { table, isTrial }: RecordsOf,
+    clock: Clock,
+  ) {
+    this.isTrial = isTrial;
     this.#files = files;
     this.#table = table;
     this.#clock = clock;
     this.journal = new Journal(files.journal, table);
     this.merges = new Merges(files.merges, table);
     this.choices = new Choices(files.journal, table);
-    this.ids = new IssueIds(files.ids, table);
+    this.ids = new IssueIds(files.ids, table, isTrial ? "t" : "i");
   }
 
   static async open(
     home: RecordsHome,
-    table: string,
+    of: RecordsOf,
     clock: Clock = () => new Date(),
   ): Promise<RunRecords> {
+    const open = <T extends object>(name: RecordFile) =>
+      JsonLines.open<T>(home, of.isTrial ? inTrial(name) : name);
     const files: Files = {
-      runs: await JsonLines.open(home, "runs.jsonl"),
-      issues: await JsonLines.open(home, "issues.jsonl"),
-      journal: await JsonLines.open(home, "journal.jsonl"),
-      merges: await JsonLines.open(home, "merges.jsonl"),
-      texts: await JsonLines.open(home, "synced-texts.jsonl"),
-      ids: await JsonLines.open(home, "issue-ids.jsonl"),
+      runs: await open("runs.jsonl"),
+      issues: await open("issues.jsonl"),
+      journal: await open("journal.jsonl"),
+      merges: await open("merges.jsonl"),
+      texts: await open("synced-texts.jsonl"),
+      ids: await open("issue-ids.jsonl"),
     };
-    return new RunRecords(files, table, clock);
+    return new RunRecords(files, of, clock);
   }
 
   syncedTexts(): SyncedTexts[] {
@@ -168,6 +181,7 @@ export class RunRecords {
           ? [{ side: entry.side, id: entry.id, title: entry.title }]
           : [],
       ),
+      leftOut: this.journal.leftOutIn(runs),
       alsoChanged: ends.flatMap((entry) =>
         "alsoChanged" in entry ? (entry.alsoChanged ?? []) : [],
       ),
@@ -455,6 +469,7 @@ function toCounts(entry: Counts): Counts {
     projectsCreated,
     finished,
     failed,
+    leftOut = 0,
   } = entry;
   return {
     unchanged,
@@ -464,5 +479,6 @@ function toCounts(entry: Counts): Counts {
     projectsCreated,
     finished,
     failed,
+    leftOut,
   };
 }

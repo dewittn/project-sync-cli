@@ -47,6 +47,7 @@ export type Item = {
   retried: Change[];
   background: Background;
   notMerged: { side: "note" | "goal"; text: string }[];
+  isTrial: boolean;
 };
 
 export type HeldBy = {
@@ -57,6 +58,7 @@ export type HeldBy = {
 
 export type Effects = {
   changes: Change[];
+  leftOut: Change[];
   clears: RecordRef[];
   passedOver: RecordRef[];
   alreadyIgnored: RecordRef[];
@@ -89,12 +91,18 @@ const NAMED_IN_THE_REPLY: Choice["resolution"][] = ["set-status", "text"];
 export class Review {
   readonly #inLock: InLock;
   readonly #isSecret: (text: string) => boolean;
+  readonly #isTrial: boolean;
   readonly #passed = new Set<string>();
   #held: Held | undefined;
   #first = new Set<string>();
   #answered = 0;
 
-  constructor(inLock: InLock, isSecret: (text: string) => boolean) {
+  constructor(
+    inLock: InLock,
+    isSecret: (text: string) => boolean,
+    isTrial = false,
+  ) {
+    this.#isTrial = isTrial;
     this.#inLock = inLock;
     this.#isSecret = isSecret;
   }
@@ -151,6 +159,7 @@ export class Review {
         : [],
       background: readBackground(prepared.input),
       notMerged: findNotMerged(queue, queued),
+      isTrial: this.#isTrial,
     };
   }
 
@@ -190,12 +199,13 @@ export class Review {
     const request = toRequest(queued, answer);
     const drawn = await drawIssue(queue, queued, request.pick);
     const plan = planned(held, drawn, request);
-    const { choice, changes, obstacle } = plan;
+    const { choice, changes, leftOut, obstacle } = plan;
     if (obstacle !== null) return { kind: "not possible", why: obstacle };
     const { clears, passedOver, stopsIgnoring = false } = choice;
     return {
       kind: "possible",
       changes,
+      leftOut,
       clears: clears.map(({ record }) => record),
       passedOver,
       alreadyIgnored: [
@@ -203,7 +213,7 @@ export class Review {
         ...passedOver,
       ].filter((record) => this.isIgnored(record)),
       stopsIgnoring,
-      overwrites: changes.some(isOverwriting),
+      overwrites: [...changes, ...leftOut].some(isOverwriting),
     };
   }
 
@@ -387,7 +397,10 @@ function planned(
   { queue, records, decisions }: Held,
   queued: QueuedIssue,
   { asked, pick, ignoresRecord }: ReturnType<typeof toRequest>,
-): { choice: Choice; changes: Change[]; obstacle: string | null } {
+): Pick<Effects, "changes" | "leftOut"> & {
+  choice: Choice;
+  obstacle: string | null;
+} {
   const choice = describeChoice(
     queue,
     queued,
@@ -405,11 +418,17 @@ function planned(
   };
   const work = planWork({ records, decisions }, choice, queue, scope);
   if ("obstacle" in work)
-    return { choice, changes: [], obstacle: work.obstacle };
-  const changes = work.tasks.flatMap((task) =>
-    task.steps.map((step) => describeStep(task, step)),
-  );
-  return { choice, changes, obstacle: null };
+    return { choice, changes: [], leftOut: [], obstacle: work.obstacle };
+  const describe = (which: "steps" | "leftOut") =>
+    work.tasks.flatMap((task) =>
+      task[which].map((step) => describeStep(task, step)),
+    );
+  return {
+    choice,
+    changes: describe("steps"),
+    leftOut: describe("leftOut"),
+    obstacle: null,
+  };
 }
 
 function withoutListed(change: Change, listed: Change[]): Change[] {

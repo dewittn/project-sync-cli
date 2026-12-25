@@ -32,11 +32,15 @@ export class Table {
   readonly shape: TableShape;
   readonly #nocodb: NocoDb;
   readonly #records: string;
+  readonly #tableId: string;
+  readonly #writesOnlyTo: string | undefined;
+  #isNameChecked = false;
 
   private constructor(
     nocodb: NocoDb,
     tableId: string,
     { title, columns }: Definition,
+    writesOnlyTo?: string,
   ) {
     const key = columns.find(({ pk }) => Boolean(pk));
     if (!key)
@@ -50,10 +54,16 @@ export class Table {
     };
     this.fields = this.shape.fields.map((field) => field.title);
     this.#nocodb = nocodb;
+    this.#tableId = tableId;
+    this.#writesOnlyTo = writesOnlyTo;
     this.#records = `/api/v2/tables/${tableId}/records`;
   }
 
-  static async open(nocodb: NocoDb, tableId: string): Promise<Table> {
+  static async open(
+    nocodb: NocoDb,
+    tableId: string,
+    { writesOnlyTo }: { writesOnlyTo?: string } = {},
+  ): Promise<Table> {
     if (!TABLE_ID.test(tableId))
       throw new Failure(
         "The table ID may hold only letters, digits and underscores.",
@@ -69,7 +79,7 @@ export class Table {
       throw new Failure(
         `A table or field name in the table ${tableId} shares four characters in a row with the token, so the table is not used. That can be chance. Make a new token in NocoDB and save it with \`prjsync config --set\`.`,
       );
-    return new Table(nocodb, tableId, definition);
+    return new Table(nocodb, tableId, definition, writesOnlyTo);
   }
 
   idOf(record: TableRecord): RecordId {
@@ -149,8 +159,27 @@ export class Table {
     });
   }
 
-  #write<T>(method: "POST" | "PATCH", content: Content<T>): Promise<T> {
+  async #write<T>(method: "POST" | "PATCH", content: Content<T>): Promise<T> {
+    await this.#checkName();
     return this.#nocodb.send(method, this.#records, content);
+  }
+
+  async #checkName(): Promise<void> {
+    const wanted = this.#writesOnlyTo;
+    if (wanted === undefined || this.#isNameChecked) return;
+    const found = await readDefinition(this.#nocodb, this.#tableId).catch(
+      (error: unknown) => {
+        if (!(error instanceof Failure)) throw error;
+        throw new NotSentError(
+          `The name of the table could not be checked. ${error.message}`,
+        );
+      },
+    );
+    if (found.title !== wanted)
+      throw new NotSentError(
+        `The table ${this.#tableId} is no longer named "${wanted}".`,
+      );
+    this.#isNameChecked = true;
   }
 
   #readOne(id: RecordId, written?: Written): Promise<TableRecord> {

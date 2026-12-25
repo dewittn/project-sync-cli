@@ -392,10 +392,12 @@ test.concurrent(
     await withAgentCli(async ({ checkout, decisions }) => {
       const copy = join(checkout, "src/home/decisions-folder.ts");
       const { DecisionsFolder } = (await import(copy)) as Home;
-      const { file, folder } = await DecisionsFolder.open(dirname(decisions));
+      const { file, folder } = await DecisionsFolder.open(dirname(decisions), {
+        isTrial: false,
+      });
       const text = await readFile(file, "utf8");
       const own = `${text}> added by hand\n`;
-      const opened = await DecisionsFolder.open(folder);
+      const opened = await DecisionsFolder.open(folder, { isTrial: false });
       const edit = opened.edit((old) => {
         writeFileSync(file, own);
         return `${old}- 5\n`;

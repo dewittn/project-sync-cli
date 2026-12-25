@@ -11,8 +11,11 @@ export type TakeStamp = () => Stamp;
 export type ChangeEntry = { event: "change"; id: string } & Stamp &
   Change & { table: string };
 
+type LeftOutEntry = { event: "left out"; table: string } & Stamp & Change;
+
 export type JournalEntry =
   | ChangeEntry
+  | LeftOutEntry
   | ({
       event: "created";
       changeId: string;
@@ -29,7 +32,10 @@ export type JournalEntry =
   | ({ event: "settled"; changeId: string } & Stamp)
   | ChoiceEntry;
 
-type AboutChange = Exclude<JournalEntry, ChangeEntry | ChoiceEntry>;
+type AboutChange = Exclude<
+  JournalEntry,
+  ChangeEntry | LeftOutEntry | ChoiceEntry
+>;
 
 export type ChangeCount = { made: number; unclear: number };
 
@@ -189,6 +195,39 @@ export class Journal {
       id,
       title,
     });
+  }
+
+  get file(): string {
+    return this.#lines.name;
+  }
+
+  async leaveOut(change: Change, stamp: TakeStamp): Promise<void> {
+    await this.#lines.append({
+      event: "left out",
+      ...stamp(),
+      table: this.#table,
+      ...change,
+    });
+  }
+
+  leftOutIn(runs: ReadonlySet<string>): Change[] {
+    const latest = new Map<string, Change>();
+    for (const entry of this.#lines.entries) {
+      if (entry.event !== "left out" || !runs.has(entry.runId)) continue;
+      const {
+        event: _event,
+        runId: _run,
+        time: _time,
+        table: _table,
+        ...change
+      } = entry;
+      const { action, projectId, recordId } = change;
+      const about = action === "create" ? recordId : projectId;
+      const key = JSON.stringify([action, about, Object.keys(change.new)]);
+      latest.delete(key);
+      latest.set(key, change);
+    }
+    return [...latest.values()];
   }
 
   async settle(changeId: string, stamp: TakeStamp): Promise<void> {

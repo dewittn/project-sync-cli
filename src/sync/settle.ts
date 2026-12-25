@@ -232,6 +232,7 @@ export function describeChoice(
         : [],
     facts,
     syncsStatus,
+    ...(tools.isTrial ? { isTrial: true as const } : {}),
     ownerLines: readOwnerLines(decisions, { issue: about, project, record }),
     ...(owner ? describeOwnerChoice(issue, asked, owner, record, ignored) : {}),
   };

@@ -9,6 +9,7 @@ const UNCLEAR = { "Project Name": NAMES.unclear, Status: "Backlog" };
 
 export async function withEveryIssueCli(
   work: (cli: SyncCli) => Promise<void>,
+  { isTrial = false }: { isTrial?: boolean } = {},
 ): Promise<void> {
   await withSyncCli(
     async (cli) => {
@@ -19,7 +20,7 @@ export async function withEveryIssueCli(
       cli.nocodb.gate = refuseOneRecord;
       await work(cli);
     },
-    { records: [...RECORDS, UNCLEAR], fields: SYNC_FIELDS },
+    { records: [...RECORDS, UNCLEAR], fields: SYNC_FIELDS, isTrial },
   );
 }
 

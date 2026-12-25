@@ -11,6 +11,8 @@ import { describeAttention, describeWaiting } from "../review/wording.ts";
 import { pairOf } from "../sync/merges.ts";
 import type { LastRun } from "../sync/run-records.ts";
 import { isMerge } from "../sync/tasks.ts";
+import { describeLeftOut } from "../agent/left-out.ts";
+import { LEFT_OUT } from "../trial.ts";
 
 type Waiting = Pick<SyncResult, "issues" | "deferred">;
 
@@ -24,12 +26,13 @@ const NAMED: [keyof Names, string][] = [
 ];
 
 export function renderDryRun(result: SyncResult, isVerbose = false): string {
-  const { counts, changes, issues, deferred, report } = result;
+  const { counts, changes, leftOut, issues, deferred, report } = result;
   return [
     `Dry run, nothing was changed. Projects: ${describeCounts(counts)}`,
     ...renderAttention(report, isVerbose),
     ...renderUnknown(result),
     ...renderChanges(changes),
+    ...renderLeftOut(leftOut),
     ...renderIssues(issues, deferred),
   ].join("\n");
 }
@@ -39,10 +42,11 @@ export function renderSync(
   waiting: Waiting,
   isVerbose = false,
 ): string {
-  const { counts, names, report } = result;
+  const { counts, names, leftOut, report } = result;
   return [
     `Sync finished. Projects: ${describeCounts(counts)}`,
     ...renderNames(names),
+    ...renderLeftOut(leftOut),
     ...renderUnknown(result),
     ...renderAlsoChanged(result, isVerbose),
     ...(isVerbose
@@ -72,6 +76,14 @@ function renderNames(names: Names): string[] {
       ? [`${label}:`, ...names[key].map((title) => `  ${oneLine(title)}`)]
       : [],
   );
+}
+
+function renderLeftOut(leftOut: Change[]): string[] {
+  if (!leftOut.length) return [];
+  return [
+    `${LEFT_OUT}: ${leftOut.length}`,
+    ...leftOut.map((change) => `  ${oneLine(describeLeftOut(change))}`),
+  ];
 }
 
 function renderUnknown({ unknownDecisions }: SyncResult): string[] {

@@ -21,6 +21,7 @@ type FakeOptions = {
   faults?: Faults;
   change?: (data: FakeThingsData) => void;
   timeoutMs?: number;
+  isTrial?: boolean;
 };
 
 type Files = {
@@ -51,9 +52,10 @@ export async function withFakeThings(
   options: FakeOptions,
   work: (fake: FakeThings) => Promise<void>,
 ): Promise<void> {
-  const { timeoutMs } = options;
+  const { timeoutMs, isTrial = false } = options;
   await withFakeFiles(options, async ({ fake, ...files }) => {
     const things = await Things.open({
+      isTrial,
       fake,
       timeoutMs,
       retryDelaysMs: SHORT_DELAYS_MS,

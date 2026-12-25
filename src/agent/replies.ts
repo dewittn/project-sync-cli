@@ -14,6 +14,7 @@ import {
   describeEarlier,
   describeEffects,
   describeOutcome,
+  listLeftOut,
   nameSubject,
 } from "./describe-choice.ts";
 import { type IssueView, viewIssue } from "./issue-view.ts";
@@ -27,7 +28,13 @@ const NOTHING_CHANGED = "Nothing was changed.";
 const NOTHING_MORE = "This command itself changed nothing.";
 
 export function replyToSync(
-  { counts, alsoChanged, finishedChoices, unknownDecisions }: SyncResult,
+  {
+    counts,
+    leftOut,
+    alsoChanged,
+    finishedChoices,
+    unknownDecisions,
+  }: SyncResult,
   queue: Queue,
   records: RunRecords,
 ): Reply {
@@ -39,6 +46,7 @@ export function replyToSync(
       ...describeEffects(one),
     ]),
     ...describeAlsoChanged(alsoChanged),
+    ...listLeftOut(leftOut),
     ...listUnknown(unknownDecisions),
   ];
   if (!open.length)
@@ -56,7 +64,7 @@ export function replyToSync(
 }
 
 export function replyToDryRun(
-  { counts, changes, issues, deferred, unknownDecisions }: SyncResult,
+  { counts, changes, leftOut, issues, deferred, unknownDecisions }: SyncResult,
   records: RunRecords,
 ): Reply {
   const unfinished = records.choices.open().length;
@@ -71,6 +79,7 @@ export function replyToDryRun(
           ]
         : []),
       ...changes.map(describeChange),
+      ...listLeftOut(leftOut),
       ...issues.map(
         (issue) =>
           `Would ask: ${issue.kind} about ${nameSubject(issue)}. ${toOneLine(issue.why)}`,

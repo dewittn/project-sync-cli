@@ -5,6 +5,8 @@ import type { Mode } from "../session.ts";
 
 const LOG_FILE: HomeFile = "prjsync.log";
 
+const NOT_SHOWN = "The output was closed before this could be shown";
+
 type Level = "error" | "warning";
 
 export class Report {
@@ -20,8 +22,31 @@ export class Report {
     this.#home = home;
   }
 
+  static surviveClosedOutput(): void {
+    for (const output of [process.stdout, process.stderr])
+      output.on("error", () => {});
+  }
+
   result(text: string): void {
     process.stdout.write(`${text}\n`);
+  }
+
+  async outcome(
+    text: string,
+    isSecret: (text: string) => boolean,
+  ): Promise<boolean> {
+    const isShown = await new Promise<boolean>((resolve) => {
+      process.stdout.write(`${text}\n`, (error) => resolve(!error));
+    });
+    if (!isShown)
+      await this.#log(
+        "warning",
+        isSecret(text)
+          ? `${NOT_SHOWN}. It holds a part of the NocoDB token, so it is not here either.`
+          : `${NOT_SHOWN}:\n${text}`,
+        {},
+      );
+    return isShown;
   }
 
   notice(text: string): void {
@@ -29,11 +54,11 @@ export class Report {
   }
 
   progress(text: string): void {
-    if (this.#isVerbose) process.stderr.write(`${text}\n`);
+    if (this.#isVerbose) this.notice(text);
   }
 
   async warn(text: string, details: object = {}): Promise<void> {
-    process.stderr.write(`Warning: ${text}\n`);
+    this.notice(`Warning: ${text}`);
     await this.#log("warning", text, details);
   }
 

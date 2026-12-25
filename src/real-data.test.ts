@@ -453,3 +453,65 @@ test("a release build uses the user's own config, and a named home folder instea
     expect(await readdir(real)).toEqual([]);
   });
 });
+
+test("The settings don't mention the trial: a release build is in trial, and refuses a table with another name", async () => {
+  await withTestCli(async (cli) => {
+    const real = join(cli.userHome, ".prjsync");
+    const program = [release];
+    const args = ["status", "--detailed"];
+    await writeConfig(real, workingConfig());
+    const { stdout } = await cli.run(args, { program });
+    expect(stdout).toStartWith("The trial is on");
+    expect(stdout).toContain('is named "');
+    expect(stdout).toContain("A sync stops before it changes anything.");
+    for (const trial of ["off", "false", 0, null]) {
+      await writeConfig(real, { ...workingConfig(), trial });
+      const refused = await cli.run(args, { program });
+      expect(refused.exitCode).toBe(1);
+      expect(refused.stderr).toContain('"trial" is not true or false');
+    }
+  });
+}, 30_000);
+
+test("a release build is in trial until its config turns that off, and source and an ordinary build are not", async () => {
+  await withTestCli(async (cli) => {
+    const real = join(cli.userHome, ".prjsync");
+    const program = [release];
+    const status = async () => (await cli.run(["status"], { program })).stdout;
+    const setting = async () => {
+      const text = await readFile(join(real, "config.json"), "utf8");
+      return (JSON.parse(text) as { trial?: boolean }).trial;
+    };
+    await writeConfig(real, workingConfig());
+    expect(await status()).toStartWith("The trial is on");
+    const env = { PRJSYNC_TRIAL: "off", PRJSYNC_RELEASE: "false" };
+    const varied = await cli.run(["status"], { program, env });
+    expect(varied.stdout).toStartWith("The trial is on");
+
+    const off = ["config", "--trial", "off"];
+    const refused = await cli.run(off, { program, input: "no\n" });
+    expect(refused.stdout).toBe("Nothing was changed.\n");
+    expect(await setting()).toBeUndefined();
+    const agent = await cli.run([...off, "--agent"], {
+      program,
+      input: "yes\n",
+    });
+    expect(agent.exitCode).toBe(1);
+    expect(await setting()).toBeUndefined();
+    await cli.run(off, { program, input: "yes\n" });
+    expect(await setting()).toBeFalse();
+    expect(await status()).toContain("Trial:           off");
+
+    await cli.run(["config", "--reset"], { program, input: "yes\n" });
+    expect(await status()).toStartWith("The trial is on");
+
+    const home = join(cli.dir, "home");
+    await writeConfig(home, workingConfig());
+    for (const way of WAYS) {
+      const { stdout } = await cli.run(["status", "--home", home], {
+        program: programOf(way, cli),
+      });
+      expect(stdout).toContain("Trial:           off");
+    }
+  });
+}, 30_000);

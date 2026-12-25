@@ -84,13 +84,25 @@ const SYNCED = [
   },
 ];
 
-export async function openWorldWithEveryChange(): Promise<World> {
-  const world = await World.open({ projects: PROJECTS, records: RECORDS });
+type Kind = { isTrial?: boolean; after?: World };
+
+export async function openWorldWithEveryChange(
+  kind: Kind = {},
+): Promise<World> {
+  const world = await World.open({
+    projects: PROJECTS,
+    records: RECORDS,
+    ...kind,
+  });
   const { tableId } = world.nocodb;
   const lines = SYNCED.map((pair) =>
     JSON.stringify({ runId: "before", table: tableId, ...pair }),
   );
-  world.files.set("synced-texts.jsonl", `${lines.join("\n")}\n`);
+  if (kind.after) return world;
+  world.files.set(
+    world.isTrial ? "trial/synced-texts.jsonl" : "synced-texts.jsonl",
+    `${lines.join("\n")}\n`,
+  );
   return world;
 }
 

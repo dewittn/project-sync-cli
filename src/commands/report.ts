@@ -1,6 +1,5 @@
 import { buildReport } from "../agent/report-view.ts";
 import type { Command } from "./command.ts";
-import { openRecords } from "./locked-run.ts";
 import { sendReply } from "./send-reply.ts";
 
 export const reportCommand: Command = {
@@ -15,7 +14,7 @@ reads only what prjsync saved, and changes nothing.
   options: {},
   async run(session) {
     const settings = await session.loadSettings();
-    const records = await openRecords(session, settings);
+    const records = await session.openRecords(settings);
     sendReply(session, settings, { report: buildReport(records) });
   },
 };

@@ -94,6 +94,7 @@ const FAILING_RECORD = 9;
 export async function openWorldWithEveryIssue({
   isUnclear = false,
   isFailing = true,
+  isTrial = false,
 } = {}): Promise<World> {
   const world = await World.open({
     projects: PROJECTS,
@@ -101,6 +102,7 @@ export async function openWorldWithEveryIssue({
       ? [...RECORDS, { "Project Name": NAMES.unclear, Status: "Backlog" }]
       : RECORDS,
     things: addNowhere,
+    isTrial,
   });
   if (isFailing) refuseWrites(world);
   if (isUnclear) await leaveUnclear(world);

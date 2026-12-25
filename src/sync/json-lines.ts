@@ -14,7 +14,7 @@ export class RecordsError extends Failure {
 export class JsonLines<T extends object> {
   readonly entries: T[];
   readonly #home: RecordsHome;
-  readonly #name: HomeFile;
+  readonly name: HomeFile;
   #unfinished: string;
   readonly #finishedBytes: number;
 
@@ -26,7 +26,7 @@ export class JsonLines<T extends object> {
     unfinished: string,
   ) {
     this.#home = home;
-    this.#name = name;
+    this.name = name;
     this.entries = entries;
     this.#finishedBytes = new TextEncoder().encode(finishedText).length;
     this.#unfinished = unfinished;
@@ -55,7 +55,7 @@ export class JsonLines<T extends object> {
   async append(entry: T): Promise<void> {
     try {
       await this.#endLastLine();
-      await this.#home.appendDurably(this.#name, `${JSON.stringify(entry)}\n`);
+      await this.#home.appendDurably(this.name, `${JSON.stringify(entry)}\n`);
     } catch (error) {
       throw new RecordsError(
         `The sync stopped, because its records could not be written. ${(error as Error).message}`,
@@ -67,8 +67,8 @@ export class JsonLines<T extends object> {
   async #endLastLine(): Promise<void> {
     if (!this.#unfinished) return;
     if (parse(this.#unfinished))
-      await this.#home.appendDurably(this.#name, "\n");
-    else await this.#home.shorten(this.#name, this.#finishedBytes);
+      await this.#home.appendDurably(this.name, "\n");
+    else await this.#home.shorten(this.name, this.#finishedBytes);
     this.#unfinished = "";
   }
 }

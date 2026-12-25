@@ -60,6 +60,7 @@ Options for every command:
   -h, --help               Show help, also for one command
   -v, --version            Show the version`;
 
+Report.surviveClosedOutput();
 process.exitCode = await main(process.argv.slice(2));
 
 async function main(args: string[]): Promise<number> {

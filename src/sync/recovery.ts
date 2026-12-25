@@ -237,7 +237,7 @@ function recoverMerge(
   { id, issue }: StoredMerge,
   recovery: Recovery,
 ): void {
-  const { fields, snapshot } = tools;
+  const { fields, snapshot, isTrial } = tools;
   const project = snapshot.things.open.find(
     (one) => one.id === issue.project.id,
   );
@@ -254,7 +254,8 @@ function recoverMerge(
     return void recovery.endedMerges.push({ id, event: "dropped" });
   const isHalfDone =
     (isGoalMerged && isNoteOriginal) || (isNoteMerged && isGoalOriginal);
-  if ((isGoalMerged && isNoteMerged) || !isHalfDone)
+  const isAllDone = isGoalMerged && (isNoteMerged || isTrial);
+  if (isAllDone || !isHalfDone)
     return void recovery.endedMerges.push({ id, event: "finished" });
   if (uuidOf(row, fields) !== project.id) return;
   if (isClosedStatus(textOf(row[fields.status.title]) || null)) return;

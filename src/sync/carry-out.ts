@@ -30,6 +30,7 @@ export type TaskOutcome = Pick<Task, "project" | "record"> & {
   problems: { why: string; written: Written }[];
   notTried: Change[];
   alsoChanged: AlsoChanged[];
+  leftOut: Change[];
 };
 
 type Progress = { task: Task; createdProject?: string; creationId?: string };
@@ -48,6 +49,7 @@ export async function carryOut(
     problems: [],
     notTried: [],
     alsoChanged: [],
+    leftOut: [],
   };
   const texts = original.texts && { ...original.texts };
   const unknownTexts = new Set(original.steps.flatMap(sideWritten));
@@ -65,7 +67,9 @@ export async function carryOut(
     const { written, problem, id, alsoChanged, held } = performed;
     await write.end(written, problem);
     if (problem !== null)
-      await tools.logFailure?.(describeFailure(problem, performed, write));
+      await tools.logFailure?.(
+        describeFailure(problem, performed, write, journal.file),
+      );
     if (written !== "no") isAnythingWritten = true;
     if (write.sent && written !== "no") outcome.changes.push(write.sent);
     noteNewItem(step, progress, id, write);
@@ -89,6 +93,13 @@ export async function carryOut(
     }
   }
 
+  if (!outcome.notTried.length)
+    for (const step of original.leftOut) {
+      const change = describeStep(progress.task, step);
+      await journal.leaveOut(change, run.stamp);
+      outcome.leftOut.push(change);
+    }
+
   const areTextsKnown = unknownTexts.size === 0;
   if (mergeId && areTextsKnown)
     await merges.end(mergeId, "finished", run.stamp);
@@ -100,7 +111,7 @@ export async function carryOut(
     await run.remember({
       projectId: project.id,
       recordId: record.id,
-      ...texts,
+      ...agreedTexts(original, texts),
     });
   if (outcome.problems.every(({ written }) => written === "yes")) {
     if (project && original.namesCreation)
@@ -111,15 +122,21 @@ export async function carryOut(
   return outcome;
 }
 
+function agreedTexts({ leftOut }: Task, texts: Texts): Texts {
+  const left = leftOut.find((step) => step.kind === "write note");
+  return left ? { note: left.from, goal: left.from } : texts;
+}
+
 function describeFailure(
   problem: string,
   { written, failure }: StepOutcome,
   { sent }: JournaledWrite,
+  file: string,
 ): FailedWrite {
   const { message, details } = failure ?? {};
   const known = { ...details, written, ...(sent ? { change: sent.id } : {}) };
   if (message === undefined) return { message: problem, details: known };
-  const where = sent ? " The reason is in journal.jsonl." : "";
+  const where = sent ? ` The reason is in ${file}.` : "";
   return { message: message + where, details: known };
 }
 

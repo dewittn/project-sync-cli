@@ -462,7 +462,7 @@ test("no effects, or only on the project itself, are no failure", async () => {
 test("a read that answers with another project stops the write", async () => {
   const other = { type: "project", id: "b", attributes: { title: "Other" } };
   const fake = answeringServer({ structuredContent: { items: [other] } });
-  const things = await Things.open({ fake, timeoutMs: 400 });
+  const things = await Things.open({ isTrial: false, fake, timeoutMs: 400 });
   try {
     const result = await things.writeNote(
       { id: "a", title: "Mine", notes: "" },
@@ -545,5 +545,23 @@ test("the projects created since a moment are found, whatever their state", asyn
     ]);
     const all = await things.readCreatedSince(new Date(0));
     expect(all.map(({ id }) => id)).toContain(idOfCase("completed"));
+  });
+});
+
+test("while the trial is on, every kind of change is refused and nothing is sent", async () => {
+  await withFakeThings({ isTrial: true }, async (fake) => {
+    const { things } = fake;
+    const project = await projectOf(fake, EXACT);
+    const refused = [
+      await things.setStatusTag(project, "On Deck", STATUSES),
+      await things.writeNote(project, "Another note."),
+      await things.createProject(NEW),
+    ];
+    for (const result of refused) {
+      expect(messageOf(result)).toContain("the trial is on");
+      expect(result).toMatchObject({ ok: false, failure: { written: "no" } });
+    }
+    expect(await changesIn(fake)).toEqual([]);
+    expect(await projectOf(fake, EXACT)).toEqual(project);
   });
 });

@@ -1,150 +1,38 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 0.2.x   | :white_check_mark: |
-| < 0.2   | :x:                |
+Only the latest release gets fixes.
 
-## Security Considerations
+## What prjsync can reach
 
-### Credential Storage
+- **NocoDB**: one table on the server you name. It reads the table, and creates and changes records in it. It deletes nothing.
+- **Things**: through the connection that Things 3.26 offers to other programs. It can find items, set the tags and the note of a project, and create a project. Every call is checked against that list before it is sent. It never opens the Things database.
+- **Files**: its own folder, `~/.prjsync`, and one decisions file in a folder you choose.
 
-**Important:** prjsync stores NocoDB API tokens in **plain text** in the
-configuration file:
+It contacts nothing else, and sends no usage data.
 
-```
-~/.prjsync/config.json
-```
+A new installation is in trial. It then writes only to a table named `Projects Testing`, and changes nothing in Things, until you turn the trial off. See [the trial](docs/README.md#the-trial).
 
-This is a known limitation of the current implementation. The token is not
-encrypted and can be read by anyone with access to this file.
+## The token
 
-### Protecting Your Credentials
+The NocoDB token is saved in plain text in `~/.prjsync/config.json`. `prjsync` makes the file readable by your user account only. It never prints the token or writes it to its log.
 
-To minimize security risks:
+- Enter it with `prjsync config --set`. That keeps it out of your shell's history.
+- In NocoDB, a token can do whatever its owner can. Use an account that reaches only what the sync needs.
+- Backups of your home folder include the token and the journal. The journal holds the notes and Goals of your projects in plain text. Turn on FileVault, and don't share `~/.prjsync`.
+- If the token may be known to someone else, delete it in NocoDB, make a new one, and save that with `prjsync config --set`.
 
-1. **Set restrictive file permissions:**
-   ```bash
-   chmod 600 ~/.prjsync/config.json
-   chmod 700 ~/.prjsync
-   ```
+Use an `https://` address for a server that isn't on your own network. `prjsync` also accepts `http://`, which sends the token unprotected.
 
-2. **Never commit your configuration file to version control**
+## The download
 
-3. **Use tokens with minimal permissions** - Only grant the NocoDB token access
-   to the specific table you're syncing
+The release is not notarized by Apple. `install.sh` compares the program with the SHA-256 in the same release, which finds a damaged download but not a release that someone else published. To rule that out, [build it from source](docs/README.md#install).
 
-4. **Rotate tokens regularly** - Generate new tokens periodically in NocoDB
-   settings
+The release is built on GitHub from the tagged commit. The outside actions it uses are pinned to a commit.
 
-5. **Be aware of backups** - Home directory backups will include your API token
+## Report a vulnerability
 
-For detailed security recommendations, see the
-[Configuration Security Guide](docs/reference/configuration.md#security-considerations).
+Please don't open a public issue. Use [a private report](https://github.com/dewittn/project-sync-cli/security/advisories/new) on GitHub, and describe what you found and how to repeat it. If that page is not available, open an issue that says only that you have a security concern, without any details.
 
-### macOS-Specific Considerations
-
-prjsync runs on macOS and uses AppleScript to interact with Things 3. This
-means:
-
-- The tool requires permission to control Things 3 via System Events
-- You should only run prjsync from trusted sources
-- Review the source code before granting these permissions
-
-## Reporting a Vulnerability
-
-If you discover a security vulnerability in prjsync, please report it
-responsibly:
-
-### What to Report
-
-- Security vulnerabilities in the codebase
-- Issues with credential handling or storage
-- Potential data exposure risks
-- Authentication or authorization bypasses
-
-### How to Report
-
-**Please DO NOT open a public GitHub issue for security vulnerabilities.**
-
-Instead, please report security issues via one of these methods:
-
-1. **GitHub Security Advisories** (preferred):
-   - Go to the [Security tab](../../security/advisories)
-   - Click "Report a vulnerability"
-   - Fill out the private vulnerability report form
-
-2. **Direct contact** (if Security Advisories is unavailable):
-   - Create a new issue with the title "Security: [Brief Description]"
-   - In the body, state "I have a security concern and would like to be
-     contacted privately"
-   - DO NOT include vulnerability details in the issue
-   - A maintainer will reach out to you privately
-
-### What to Expect
-
-1. **Acknowledgment**: You'll receive a response within 48 hours acknowledging
-   receipt of your report
-
-2. **Investigation**: The maintainer will investigate the issue and determine
-   its severity
-
-3. **Resolution**: Security vulnerabilities will be addressed in the following
-   priority order:
-   - Critical: Within 7 days
-   - High: Within 14 days
-   - Medium: Within 30 days
-   - Low: Next scheduled release
-
-4. **Disclosure**: Once a fix is available:
-   - A security advisory will be published
-   - Credit will be given to the reporter (unless anonymity is requested)
-   - Users will be notified to update
-
-### Out of Scope
-
-The following are not considered security vulnerabilities:
-
-- Issues requiring physical access to the user's computer
-- Social engineering attacks
-- Issues in third-party dependencies (report to upstream projects)
-- Features working as documented (e.g., tokens stored in plain text)
-
-## Security Best Practices for Users
-
-### For Individual Use
-
-- Run prjsync only on your personal, trusted computer
-- Use FileVault (macOS disk encryption) to protect your home directory
-- Don't share your `~/.prjsync/` directory or config file
-- Revoke NocoDB tokens when no longer needed
-
-### For Team/Organizational Use
-
-- Create separate NocoDB service accounts for each user
-- Use NocoDB tokens with table-level permissions only
-- Implement token rotation policies
-- Monitor NocoDB audit logs for unexpected activity
-- Consider network-level restrictions on NocoDB API access
-
-## Future Security Improvements
-
-The following security enhancements are planned for future releases:
-
-- [ ] Environment variable support for API tokens
-- [ ] Integration with macOS Keychain for secure credential storage
-- [ ] Encrypted configuration file with user-provided passphrase
-- [ ] Support for OAuth/SSO authentication flows
-- [ ] Audit logging of all sync operations
-
-## Additional Resources
-
-- [Configuration Security Guide](docs/reference/configuration.md#security-considerations)
-- [Getting Started Tutorial](docs/tutorials/getting-started.md)
-- [Troubleshooting Guide](docs/how-to/troubleshooting.md)
-
----
-
-**Last Updated:** 2025-10-10
+This is a personal project, so there is no fixed response time.

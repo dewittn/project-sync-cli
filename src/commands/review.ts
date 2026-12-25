@@ -7,6 +7,7 @@ import { walk } from "../review/walk.ts";
 import { WORDS } from "../review/wording.ts";
 import type { Session } from "../session.ts";
 import type { Settings } from "../settings/settings.ts";
+import { describeTrial } from "../trial.ts";
 import type { Command } from "./command.ts";
 import { BusyError, isSecretFor, runLocked } from "./locked-run.ts";
 
@@ -25,7 +26,11 @@ export const reviewCommand: Command = {
   async run(session) {
     if (!Terminal.isThere()) throw new Failure(WORDS.noTerminal);
     const settings = await session.loadSettings();
-    await withTerminal(settings, (screen) => review(session, settings, screen));
+    const trial = describeTrial(settings);
+    await withTerminal(settings, (screen) => {
+      if (trial) screen.say(trial);
+      return review(session, settings, screen);
+    });
   },
 };
 
@@ -59,7 +64,7 @@ export async function review(
       work,
     });
   await walk({
-    review: new Review(inLock, isSecretFor(settings)),
+    review: new Review(inLock, isSecretFor(settings), settings.isTrial),
     screen,
     decisionsFile: file,
     isBusy: (error) => error instanceof BusyError,

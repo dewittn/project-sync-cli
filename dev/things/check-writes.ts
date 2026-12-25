@@ -38,7 +38,7 @@ async function checkWrites(
   areaName: string | null,
 ): Promise<boolean> {
   console.log(`This writes to: ${SERVER_NAME}`);
-  const things = await Things.open();
+  const things = await Things.open({ isTrial: false });
   try {
     const { open, closed, setAside } = await things.readProjects();
     const all = [...open, ...closed, ...setAside];

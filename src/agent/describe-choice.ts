@@ -10,8 +10,10 @@ import type {
 import type { ChangeCount } from "../sync/journal.ts";
 import { OWNER_WROTE } from "../sync/finish-choice.ts";
 import { hasBrokenLines } from "../sync/missing-facts.ts";
-import type { AlsoChanged, FinishedChoice } from "../sync/result.ts";
+import type { AlsoChanged, Change, FinishedChoice } from "../sync/result.ts";
 import { isSameId } from "../sync/values.ts";
+import { LEFT_OUT } from "../trial.ts";
+import { describeLeftOut } from "./left-out.ts";
 import { inQuotes, toOneLine } from "./one-line.ts";
 
 const YOU_WROTE = OWNER_WROTE.replace("the owner has", "you have");
@@ -147,7 +149,12 @@ export function describeEffects(
       ? [String.raw`The new text holds a literal \n. It was saved as it came.`]
       : []),
     ...describeAlsoChanged(end.alsoChanged),
+    ...listLeftOut(end.leftOut),
   ];
+}
+
+export function listLeftOut(leftOut: Change[] = []): string[] {
+  return leftOut.map((change) => `${LEFT_OUT}: ${describeLeftOut(change)}`);
 }
 
 export function describeAlsoChanged(changed: AlsoChanged[]): string[] {
@@ -190,7 +197,7 @@ function whatWasChosen(choice: Choice, reader: Chooser): string {
     case "keep":
       return `keep the merged text of ${subject}`;
     case "text":
-      return `replace the merged text of ${subject} on both sides`;
+      return `replace the merged text of ${subject} ${choice.isTrial ? "in NocoDB" : "on both sides"}`;
     case "retry":
       return choice.onlyProperty
         ? `write the corrected ${choice.onlyProperty} of ${subject} to NocoDB`

@@ -16,6 +16,7 @@ export type Config = {
   similarityThreshold?: number;
   maxNewThingsProjects?: number;
   decisionsFolder?: string;
+  trial?: boolean;
   otherKeys: Record<string, unknown>;
 };
 
@@ -43,6 +44,7 @@ export async function loadConfigIfAny(home: Home): Promise<Config | undefined> {
     similarityThreshold,
     maxNewThingsProjects,
     decisionsFolder,
+    trial,
     ...rest
   } = values;
   for (const [key, value] of Object.entries({
@@ -64,6 +66,8 @@ export async function loadConfigIfAny(home: Home): Promise<Config | undefined> {
     );
   if (!isOptional(maxNewThingsProjects, isCount))
     throw unusable(home, '"maxNewThingsProjects" is not a whole number');
+  if (trial !== undefined && typeof trial !== "boolean")
+    throw unusable(home, '"trial" is not true or false');
 
   return {
     nocodbUrl: nocodbUrl as string | undefined,
@@ -74,6 +78,7 @@ export async function loadConfigIfAny(home: Home): Promise<Config | undefined> {
     similarityThreshold,
     maxNewThingsProjects,
     decisionsFolder: decisionsFolder as string | undefined,
+    trial,
     otherKeys: Object.fromEntries(
       Object.entries(rest).filter(([key]) => !DROPPED_KEYS.includes(key)),
     ),

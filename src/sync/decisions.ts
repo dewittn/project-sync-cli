@@ -72,6 +72,11 @@ export const EMPTY_DECISIONS_FILE = `# Decisions for prjsync
 ## Reviewed merges
 `;
 
+export const EMPTY_TRIAL_DECISIONS_FILE = EMPTY_DECISIONS_FILE.replace(
+  "\n\n",
+  "\n\n> This file belongs to the trial on the test table. The real table has a file\n> of its own, and nothing in this one is used there.\n>\n",
+);
+
 export function parseDecisions(text: string, file: string): Decisions {
   const decisions: Decisions = {
     ignored: { projects: [], records: [] },

@@ -2,7 +2,7 @@ import { answerChoice, startAnswer } from "../agent/answer.ts";
 import { CHOICE_OPTIONS } from "../agent/check-choice.ts";
 import type { Command } from "./command.ts";
 import { isSecretFor, runLocked } from "./locked-run.ts";
-import { sendReply } from "./send-reply.ts";
+import { sendOutcome } from "./send-reply.ts";
 
 const WORDS_OUTSIDE =
   "There are words outside the quotes. Copy the command as it is printed.";
@@ -15,7 +15,7 @@ allows are in the output of \`prjsync sync --agent\` and of this command.
   --create           Create a record for the project
   --set-status       Set the Status that the issue proposes
   --keep             Keep a merged text as it is
-  --text <text>      Replace a merged text on both sides
+  --text <text>      Replace a merged text
   --retry            Try a failed change again
   --ignore           Never sync this project
   --defer <question> Leave the issue for later, with a question
@@ -44,7 +44,7 @@ export const resolveCommand: Command = {
             values,
             problem: problem ?? (extra.length ? WORDS_OUTSIDE : null),
           },
-          (reply) => sendReply(session, settings, reply),
+          (reply) => sendOutcome(session, settings, reply),
         ),
     });
   },

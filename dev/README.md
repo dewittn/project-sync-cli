@@ -24,6 +24,10 @@ The files that `test:mirror` names in `package.json` are written once and run at
 
 `walkThrough` in `review/scripted-review.ts` runs a review on a `World` with a list of answers, each a part of the label to choose. A function in the list runs while the question is on screen. `Pty` in `cli/pty.ts` runs `prjsync` in a terminal of its own, 80 columns wide, and types. It sends Return apart from the text before it, because prjsync takes the two together for a paste.
 
+`isTrial: true` puts a `World`, `withSyncCli` or `withEveryIssueCli` in trial, on a table named `Projects Testing`. `rename` of a test table changes its name on the server. `after` gives a second `World` the Things and the records of an earlier one, to show what a trial leaves behind.
+
+`release/` tests `install.sh` against files served on this Mac, in a scratch home folder, and the rules of the release workflow. To try the workflow's other steps, run them by hand in a clone, with `HOME` set to an empty folder.
+
 To try a review yourself, on made-up data in a folder that is deleted afterwards:
 
 ```bash

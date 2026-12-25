@@ -15,6 +15,7 @@ import {
   findProject,
   findRecord,
   readExpected,
+  allowedTasks,
   type Step,
   type Task,
   toTasks,
@@ -196,7 +197,7 @@ function limitTo(only: Property, task: Task): Task {
     const changes = step.changes.filter(({ property }) => property === only);
     return changes.length ? [{ ...step, changes }] : [];
   });
-  return { ...task, steps, texts: null, merge: null };
+  return { ...task, steps, leftOut: [], texts: null, merge: null };
 }
 
 function clearTask(
@@ -275,9 +276,8 @@ function textWork(choice: Choice, { tools }: Prepared): Work {
     });
   if (!isNew(open.notes))
     steps.push({ kind: "write note", from: open.notes, to: text, why });
-  return {
-    isCarriedOut: !steps.length,
-    tasks: [
+  const tasks = allowedTasks(
+    [
       {
         ...EMPTY_TASK,
         countsAs: "updated",
@@ -288,7 +288,10 @@ function textWork(choice: Choice, { tools }: Prepared): Work {
         texts: { note: open.notes, goal },
       },
     ],
-  };
+    tools,
+  );
+  const isCarriedOut = tasks.every((task) => !task.steps.length);
+  return { isCarriedOut, tasks };
 }
 
 function isUnchanged(

@@ -110,7 +110,7 @@ export function openReview(
     return work(parts, await startAnswer(parts.records));
   };
   const token = new Token(world.nocodb.token);
-  return new Review(inLock, (text) => token.hasPieceIn(text, 8));
+  return new Review(inLock, (text) => token.hasPieceIn(text, 8), world.isTrial);
 }
 
 export async function walkThrough(

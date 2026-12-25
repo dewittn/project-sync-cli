@@ -114,7 +114,7 @@ test("a creation in another table is not finished in this one", async () => {
   try {
     const home = memoryHome(world.files, new KillSwitch());
     const run = await (
-      await RunRecords.open(home, "motherr")
+      await RunRecords.open(home, { table: "motherr", isTrial: false })
     ).startRun({ onlyProject: null, syncsStatus: true });
     const change = {
       side: "things",
@@ -127,7 +127,10 @@ test("a creation in another table is not finished in this one", async () => {
       why: "",
     } as const;
     await run.records.journal.prepare(change, run.stamp).start({}, {});
-    const other = await RunRecords.open(home, "motherr");
+    const other = await RunRecords.open(home, {
+      table: "motherr",
+      isTrial: false,
+    });
     expect(other.journal.openCreations()).toHaveLength(1);
     expect((await world.parts()).records.journal.openCreations()).toEqual([]);
   } finally {

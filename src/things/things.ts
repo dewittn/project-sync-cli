@@ -10,6 +10,7 @@ import type { OpenProject, ThingsProjects } from "./projects.ts";
 import { readCreatedSince, readProjects } from "./read-projects.ts";
 
 export type ThingsOptions = SessionOptions & {
+  isTrial: boolean;
   retryDelaysMs?: number[];
 };
 
@@ -26,19 +27,23 @@ export class Things {
   readonly #session: McpSession;
   readonly #writer: ProjectWriter;
 
-  private constructor(session: McpSession, retryDelaysMs?: number[]) {
+  private constructor(
+    session: McpSession,
+    writing: ConstructorParameters<typeof ProjectWriter>[1],
+  ) {
     this.#session = session;
-    this.#writer = new ProjectWriter(session, retryDelaysMs);
+    this.#writer = new ProjectWriter(session, writing);
   }
 
   static async open({
+    isTrial,
     fake,
     timeoutMs,
     progress,
     retryDelaysMs,
-  }: ThingsOptions = {}): Promise<Things> {
+  }: ThingsOptions): Promise<Things> {
     const session = await McpSession.open({ fake, timeoutMs, progress });
-    return new Things(session, retryDelaysMs);
+    return new Things(session, { isTrial, retryDelaysMs });
   }
 
   readProjects(): Promise<ThingsProjects> {

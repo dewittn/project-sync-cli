@@ -162,19 +162,27 @@ function isSameList(one: Change[], other: Change[]): boolean {
 
 function describeMerge(
   issue: SyncIssue & { kind: "notes_merged" },
-  { notMerged }: Item,
+  { isTrial, ...item }: Item,
 ): string {
   const text = quoteLines(issue.merged);
-  if (!(issue.allowed as string[]).includes("text"))
+  const isReplaceable = (issue.allowed as string[]).includes("text");
+  if (!isReplaceable && isTrial)
+    return `The note in Things and the Goal in NocoDB held different text, so prjsync put them together in the Goal:\n${text}\nThe project or its record was changed since then, so here you can only accept it as it is.`;
+  if (!isReplaceable)
     return `The note in Things and the Goal in NocoDB held different text, so prjsync put them together:\n${text}\nOne of the two was edited since then. The next sync brings them together again, so here you can only accept it as it is.`;
   const start =
     "The note in Things and the Goal in NocoDB held different text, so prjsync put them together, the note first.";
+  const notMerged = item.notMerged.filter(
+    ({ side }) => side === "goal" || !isTrial,
+  );
   const left = notMerged.map(
     (one) =>
       `The ${SIDES[one.side]} does not hold it yet. ${one.text.trim() ? `It holds this:\n${quoteLines(one.text)}` : "It is empty."}`,
   );
   if (left.length)
     return `${start} This is the new text:\n${text}\n${left.join("\n")}\nThe next sync tries again to write it there.`;
+  if (isTrial)
+    return `${start} This is the new text:\n${text}\nThe trial is on, so only the Goal in NocoDB holds it. The note in Things was not changed.`;
   return `${start} Both now hold this:\n${text}\nFor a longer edit, leave it for now and edit the note in Things. The next sync copies it to NocoDB.`;
 }
 
@@ -289,12 +297,15 @@ export function describeLink(
   record: RecordRef,
   effects: Effects & { holder: Holder | null },
 ): string {
-  const { holder, changes, clears, passedOver, stopsIgnoring } = effects;
+  const { holder, changes, leftOut, clears, passedOver, stopsIgnoring } =
+    effects;
   const isAlready = ({ id }: RecordRef) =>
     effects.alreadyIgnored.some((one) => one.id === id);
   return joinParts([
     `Linking ${quote(project.title)} to ${nameRecord(record)} changes this:`,
     describeChanges(changes),
+    leftOut.length > 0 &&
+      `This would change in Things too, but the trial is on, so it stays as it is:\n${describeChanges(leftOut)}`,
     holder &&
       `The record belonged to another project so far, ${STATES[holder.state]}.`,
     isClosedStatus(record.status) &&

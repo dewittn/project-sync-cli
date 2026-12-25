@@ -1,5 +1,6 @@
 import { Failure } from "../failure.ts";
 import { Token } from "../nocodb/token.ts";
+import { IS_RELEASE } from "../release.ts";
 import type { Config, FieldMappings } from "./config.ts";
 
 export type SettingFlags = {
@@ -18,6 +19,7 @@ export type Settings = {
   similarityThreshold: number;
   maxNewThingsProjects: number;
   decisionsFolder?: string;
+  isTrial: boolean;
 };
 
 export const DEFAULT_SIMILARITY_THRESHOLD = 0.4;
@@ -62,9 +64,14 @@ export function resolveSettings(
     maxNewThingsProjects:
       config.maxNewThingsProjects ?? DEFAULT_MAX_NEW_THINGS_PROJECTS,
     decisionsFolder: config.decisionsFolder,
+    isTrial: isTrial(config),
   };
   refuseTokenInSettings(settings);
   return settings;
+}
+
+export function isTrial({ trial = IS_RELEASE }: Config): boolean {
+  return trial;
 }
 
 export function refuseTokenInSettings({

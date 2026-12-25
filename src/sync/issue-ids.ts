@@ -14,10 +14,12 @@ type Named = { key: string; isOpen: boolean; shown: Facts | undefined };
 export class IssueIds {
   readonly #lines: JsonLines<IdEntry>;
   readonly #table: string;
+  readonly #letter: "i" | "t";
 
-  constructor(lines: JsonLines<IdEntry>, table: string) {
+  constructor(lines: JsonLines<IdEntry>, table: string, letter: "i" | "t") {
     this.#lines = lines;
     this.#table = table;
+    this.#letter = letter;
   }
 
   idOf(key: string): string | undefined {
@@ -69,7 +71,7 @@ export class IssueIds {
 
   #nextId(): string {
     const numbers = this.#lines.entries.map(({ id }) => Number(id.slice(1)));
-    return `i${numbers.reduce((most, one) => Math.max(most, one), 0) + 1}`;
+    return `${this.#letter}${numbers.reduce((most, one) => Math.max(most, one), 0) + 1}`;
   }
 
   #read(): Map<string, Named> {

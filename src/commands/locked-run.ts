@@ -20,7 +20,8 @@ import {
   type SyncParts,
 } from "../sync/pass.ts";
 import type { FailedWrite } from "../sync/record-writer.ts";
-import { type Run, RunRecords } from "../sync/run-records.ts";
+import type { Run, RunRecords } from "../sync/run-records.ts";
+import { checkTable } from "../trial.ts";
 import { renderFailures } from "./render-sync.ts";
 
 const LOCK_FILE = "sync.lock";
@@ -82,7 +83,7 @@ export async function runLocked<T>(
     const { folder, file, text } = await session.readDecisions(settings);
     const decisions = parseDecisions(text, file);
     if (mustEditDecisions) await folder.checkWritable();
-    const records = await openRecords(session, settings);
+    const records = await session.openRecords(settings);
     const run = await start(records);
     try {
       return await withBothSides(
@@ -157,13 +158,6 @@ async function takeLock({ home }: Session): Promise<Lock> {
   return lock;
 }
 
-export function openRecords(
-  { home }: Session,
-  { tableId }: Settings,
-): Promise<RunRecords> {
-  return RunRecords.open(home, tableId ?? "");
-}
-
 export async function withBothSides<T>(
   session: Session,
   settings: Settings,
@@ -176,13 +170,14 @@ export async function withBothSides<T>(
 ): Promise<T> {
   const { fieldMappings, similarityThreshold, maxNewThingsProjects } = settings;
   const table = await reading("NocoDB", () => session.openTable(settings));
+  checkTable(table.title, settings);
   const holdsPiece =
     session.mode.isAgent && isSecretFor(settings)(decisionsText);
   if (table.holdsToken(decisionsText) || holdsPiece)
     throw new Failure(
       `The decisions file holds the NocoDB token${holdsPiece ? ", or a part of it" : ""}, so nothing was changed. Remove it there.`,
     );
-  const things = await reading("Things", () => session.openThings());
+  const things = await reading("Things", () => session.openThings(settings));
   try {
     return await work({
       things,

@@ -47,14 +47,17 @@ export type TestNocoDb = {
   seen: SeenRequest[];
   gate: Gate;
   addOption: AddOption;
+  rename: Rename;
   close: () => Promise<void>;
 };
 
+type Rename = (title: string) => Promise<void>;
 type AddOption = (field: string, option: string) => Promise<void>;
 type Answer = (request: Request) => Promise<Response>;
 type Target = Pick<TestNocoDb, "token" | "tableId"> & {
   answer: Answer;
   addOption: AddOption;
+  rename: Rename;
   close: () => Promise<void>;
 };
 type Recorder = Pick<TestNocoDb, "seen" | "gate">;
@@ -71,13 +74,14 @@ export function seedRecords(): object[] {
 export async function openTestNocoDb(
   records: object[] = seedRecords(),
   fields = FIELDS,
+  title?: string,
 ): Promise<TestNocoDb> {
   const target =
     process.env.PRJSYNC_TEST_NOCODB === "mirror"
-      ? await openMirrorTable(records, fields)
-      : openFakeTable(records, fields);
+      ? await openMirrorTable(records, fields, title)
+      : openFakeTable(records, fields, title);
   const watched: Recorder = { seen: [], gate: async () => {} };
-  const { token, tableId, answer, addOption } = target;
+  const { token, tableId, answer, addOption, rename } = target;
   const name = `table${++opened}`;
   answers.set(name, (request) => record(request, answer, watched));
   sharedServer ??= startSharedServer();
@@ -86,6 +90,7 @@ export async function openTestNocoDb(
     tableId,
     records,
     addOption,
+    rename,
     address: `http://127.0.0.1:${sharedServer.port}/${name}`,
     async close() {
       answers.delete(name);
@@ -122,20 +127,21 @@ export async function unusedAddress(): Promise<string> {
   return address;
 }
 
-function openFakeTable(records: object[], given: FieldDefinition[]): Target {
+function openFakeTable(
+  records: object[],
+  given: FieldDefinition[],
+  title = "Projects",
+): Target {
   const fields = structuredClone(given);
+  const table = { id: FAKE_TABLE_ID, title, fields, records };
   return {
     token: FAKE_TOKEN,
     tableId: FAKE_TABLE_ID,
-    answer: openFakeNocoDb(FAKE_TOKEN, {
-      id: FAKE_TABLE_ID,
-      title: "Projects",
-      fields,
-      records,
-    }),
+    answer: openFakeNocoDb(FAKE_TOKEN, table),
+    rename: async (name) => void (table.title = name),
     addOption: async (name, option) =>
       void fields
-        .find(({ title }) => title === name)!
+        .find((field) => field.title === name)!
         .options!.push({ title: option }),
     close: async () => {},
   };
@@ -144,6 +150,7 @@ function openFakeTable(records: object[], given: FieldDefinition[]): Target {
 async function openMirrorTable(
   records: object[],
   fields: FieldDefinition[],
+  title = `Client test ${crypto.randomUUID()}`,
 ): Promise<Target> {
   const connection = await readConnection(CONNECTION_FILE);
   const token = connection.PRJSYNC_LOCAL_TOKEN;
@@ -151,7 +158,7 @@ async function openMirrorTable(
   const mirror = new LocalNocoDb(address, { "xc-token": token });
   const tableId = await mirror.createTable(
     connection.PRJSYNC_LOCAL_BASE_ID,
-    `Client test ${crypto.randomUUID()}`,
+    title,
     fields,
   );
   await mirror.insertRecords(tableId, records as Record<string, unknown>[]);
@@ -159,6 +166,7 @@ async function openMirrorTable(
     token,
     tableId,
     answer: (request) => forward(request, address),
+    rename: (name) => mirror.renameTable(tableId, name),
     addOption: (field, option) => mirror.addOption(tableId, field, option),
     close: () => mirror.deleteTable(tableId),
   };

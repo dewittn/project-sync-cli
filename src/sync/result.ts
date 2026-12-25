@@ -57,6 +57,7 @@ export type Counts = {
   projectsCreated: number;
   finished: number;
   failed: number;
+  leftOut: number;
 };
 
 export type Names = Record<
@@ -78,6 +79,7 @@ export type SyncResult = {
   counts: Counts;
   names: Names;
   changes: Change[];
+  leftOut: Change[];
   issues: SyncIssue[];
   deferred: DeferredIssue[];
   report: PlanReport;
@@ -92,6 +94,7 @@ const COUNT_NAMES: [keyof Counts, string][] = [
   ["projectsCreated", "added to Things"],
   ["finished", "finished from an earlier sync"],
   ["failed", "failed"],
+  ["leftOut", "that would change only in Things"],
   ["unchanged", "unchanged"],
 ];
 

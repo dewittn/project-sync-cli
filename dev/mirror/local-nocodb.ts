@@ -94,6 +94,13 @@ export class LocalNocoDb {
     await this.#call("DELETE", `/api/v2/meta/tables/${tableId}`);
   }
 
+  async renameTable(tableId: string, title: string): Promise<void> {
+    await this.#call("PATCH", `/api/v2/meta/tables/${tableId}`, {
+      title,
+      table_name: title,
+    });
+  }
+
   getTable(tableId: string): Promise<unknown> {
     return this.#call("GET", `/api/v2/meta/tables/${tableId}`);
   }

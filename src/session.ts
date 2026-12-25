@@ -11,7 +11,10 @@ import {
   type SettingFlags,
   type Settings,
 } from "./settings/settings.ts";
-import { DECISIONS_FILE, DecisionsFolder } from "./home/decisions-folder.ts";
+import { DecisionsFolder } from "./home/decisions-folder.ts";
+import { basename } from "node:path";
+import { RunRecords } from "./sync/run-records.ts";
+import { TRIAL_TABLE } from "./trial.ts";
 import { Things } from "./things/things.ts";
 
 type DecisionsText = { folder: DecisionsFolder; file: string; text: string };
@@ -39,30 +42,42 @@ export class Session {
   }
 
   async openTable(settings: Settings): Promise<Table> {
-    const { nocodbUrl, nocodbToken, tableId } = settings;
+    const { nocodbUrl, nocodbToken, tableId, isTrial } = settings;
     if (!nocodbUrl) throw missing("NocoDB address", "--nocodb-url <url>");
     if (!nocodbToken) throw missing("NocoDB token", "--set");
     if (!tableId) throw missing("table ID", "--table-id <id>");
     const nocodb = new NocoDb(nocodbUrl, nocodbToken, (message) =>
       this.report.progress(message),
     );
-    return Table.open(nocodb, tableId);
+    return Table.open(
+      nocodb,
+      tableId,
+      isTrial ? { writesOnlyTo: TRIAL_TABLE } : {},
+    );
   }
 
-  async readDecisions({ decisionsFolder }: Settings): Promise<DecisionsText> {
+  async readDecisions({
+    decisionsFolder,
+    isTrial,
+  }: Settings): Promise<DecisionsText> {
     if (!decisionsFolder)
       throw missing("decisions folder", "--decisions-folder <folder>");
-    const decisions = await DecisionsFolder.open(decisionsFolder);
+    const decisions = await DecisionsFolder.open(decisionsFolder, { isTrial });
     const text = await decisions.read();
     if (text !== undefined)
       return { folder: decisions, file: decisions.file, text };
     throw new Failure(
-      `There is no ${DECISIONS_FILE} in ${decisions.folder}. Make it with \`prjsync config --decisions-folder <folder>\`.`,
+      `There is no ${basename(decisions.file)} in ${decisions.folder}. Make it with \`prjsync config --decisions-folder <folder>\`.`,
     );
   }
 
-  openThings(): Promise<Things> {
+  openRecords({ tableId = "", isTrial }: Settings): Promise<RunRecords> {
+    return RunRecords.open(this.home, { table: tableId, isTrial });
+  }
+
+  openThings({ isTrial }: Pick<Settings, "isTrial">): Promise<Things> {
     return Things.open({
+      isTrial,
       progress: (message) => this.report.progress(message),
     });
   }

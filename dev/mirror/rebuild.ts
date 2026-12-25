@@ -72,7 +72,9 @@ async function rebuild(): Promise<void> {
     toConnection(LOCAL_URL, login, access),
   );
   await mkdir(TEST_DECISIONS, { recursive: true });
-  const decisions = await DecisionsFolder.open(TEST_DECISIONS);
+  const decisions = await DecisionsFolder.open(TEST_DECISIONS, {
+    isTrial: false,
+  });
   await decisions.createIfMissing(EMPTY_DECISIONS_FILE);
   await saveConfig(await Home.open(TEST_HOME), {
     nocodbUrl: LOCAL_URL,

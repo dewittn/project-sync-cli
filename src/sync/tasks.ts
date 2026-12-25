@@ -36,6 +36,7 @@ export type Task = {
   record: RecordRef | null;
   expected: Values;
   steps: Step[];
+  leftOut: Step[];
   texts: Texts | null;
   merge: MergeIssue | null;
   finishesMerge: string | null;
@@ -47,6 +48,7 @@ export type TaskTools = {
   snapshot: Snapshot;
   fields: MappedFields;
   primaryKey: string;
+  isTrial: boolean;
 };
 
 export type Identified = { creation: OpenCreation; isSuspect: boolean };
@@ -61,6 +63,13 @@ type PlanScope = {
 
 const ID_OF_NEW_PROJECT = "the id of the new project";
 
+const CHANGES_IN_THINGS: Step["kind"][] = [
+  "write note",
+  "set status tag",
+  "create project",
+];
+const NOT_IN_TRIAL: Step["kind"][] = [...CHANGES_IN_THINGS, "link new project"];
+
 const COUNTED: Partial<Record<ProjectDecision["decision"], keyof Counts>> = {
   unchanged: "unchanged",
   update: "updated",
@@ -73,6 +82,7 @@ export const EMPTY_TASK: Omit<Task, "countsAs"> = {
   record: null,
   expected: {},
   steps: [],
+  leftOut: [],
   texts: null,
   merge: null,
   finishesMerge: null,
@@ -98,11 +108,32 @@ export function toTasks(
         ),
     )
     .flatMap((decision) => toProjectTask(decision, merges, tools, scope));
-  if (onlyProject) return decided;
+  if (onlyProject) return allowedTasks(decided, tools);
   const created = plan.newThingsProjects
     .filter(({ record }) => !blockedRecords.has(String(record.id)))
     .map((planned) => toCreationTask(planned, tools, syncsStatus));
-  return [...decided, ...created];
+  return allowedTasks([...decided, ...created], tools);
+}
+
+export function allowedTasks(
+  tasks: Task[],
+  { isTrial }: Pick<TaskTools, "isTrial">,
+): Task[] {
+  return isTrial ? tasks.map(leaveOutThings) : tasks;
+}
+
+function leaveOutThings(task: Task): Task {
+  const leftOut = task.steps.filter(({ kind }) =>
+    CHANGES_IN_THINGS.includes(kind),
+  );
+  if (!leftOut.length) return task;
+  const steps = task.steps.filter(({ kind }) => !NOT_IN_TRIAL.includes(kind));
+  return {
+    ...task,
+    countsAs: steps.length ? task.countsAs : "leftOut",
+    steps,
+    leftOut,
+  };
 }
 
 export function isMerge(issue: { kind: string }): issue is MergeIssue {

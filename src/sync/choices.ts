@@ -38,6 +38,7 @@ export type Choice = {
   isPicked?: true;
   stopsIgnoring?: true;
   onlyProperty?: Property;
+  isTrial?: true;
 };
 
 export type WrittenPart = Pick<
@@ -56,6 +57,7 @@ export type ChoiceEnd = WrittenParts & {
   why: string | null;
   cleared: RecordRef[];
   alsoChanged: AlsoChanged[];
+  leftOut?: Change[];
 };
 
 type Stamp = ReturnType<TakeStamp>;

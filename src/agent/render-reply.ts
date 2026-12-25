@@ -9,6 +9,7 @@ import type { ReportView } from "./report-view.ts";
 
 export type ReplyFormat = "markdown" | "json";
 export type Reply = {
+  trial?: string;
   message?: string;
   notes?: string[];
   rules?: string;
@@ -18,11 +19,12 @@ export type Reply = {
 };
 
 export function renderReply(reply: Reply, format: ReplyFormat): string {
-  const { message, notes = [], issue, report } = reply;
+  const { trial, message, notes = [], issue, report } = reply;
   const rules = reply.rules?.trim();
   const reminder = reply.reminder?.trim();
   if (format === "json")
     return JSON.stringify({
+      trial,
       message,
       notes: notes.length ? notes : undefined,
       rules,
@@ -31,6 +33,7 @@ export function renderReply(reply: Reply, format: ReplyFormat): string {
       report,
     });
   return [
+    trial,
     [message, ...notes.map((note) => `- ${note}`)].filter(Boolean).join("\n"),
     rules,
     reminder,

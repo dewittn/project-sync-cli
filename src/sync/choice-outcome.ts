@@ -35,7 +35,16 @@ export function findCleared(
 }
 
 export function hasBegun(
-  { resolution, project, record, before, clears, proposal, text }: Choice,
+  {
+    resolution,
+    project,
+    record,
+    before,
+    clears,
+    proposal,
+    text,
+    isTrial,
+  }: Choice,
   changes: ChoiceChange[],
   { id, notes }: MappedFields,
 ): boolean {
@@ -64,7 +73,9 @@ export function hasBegun(
         (one) => one.side === "things" && "notes" in one.new,
       );
       return (
-        (isSameText(before.project?.notes ?? "", text!) || isNoteSent) &&
+        (isTrial ||
+          isNoteSent ||
+          isSameText(before.project?.notes ?? "", text!)) &&
         (isSameText(textOf(before.record?.[goalField]), text!) ||
           isSent(record!.id, goalField))
       );

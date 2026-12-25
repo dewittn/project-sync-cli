@@ -1,0 +1,92 @@
+import { expect, test } from "bun:test";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { version } from "../../package.json";
+import { REPO_ROOT } from "../paths.ts";
+import { withScratchDir } from "../scratch-dir.ts";
+
+type Step = {
+  name: string;
+  uses?: string;
+  run?: string;
+  env?: Record<string, string>;
+};
+type Job = {
+  "runs-on": string;
+  permissions: Record<string, string>;
+  steps: Step[];
+};
+type Workflow = {
+  on: object;
+  permissions: object;
+  jobs: { build: Job; attach: Job };
+};
+
+const FILE = join(REPO_ROOT, ".github/workflows/release.yml");
+const PINNED = /^[\w-]+\/[\w-]+@[0-9a-f]{40}$/;
+const workflow = Bun.YAML.parse(await Bun.file(FILE).text()) as Workflow;
+const { build, attach } = workflow.jobs;
+
+function runOf(job: Job, name: string): string {
+  const step = job.steps.find((one) => one.name.includes(name));
+  if (!step?.run) throw new Error(`There is no step "${name}".`);
+  return step.run;
+}
+
+test("Tagging a release: publishing it starts the workflow, and only the job that attaches the files may write", () => {
+  expect(workflow.on).toEqual({ release: { types: ["published"] } });
+  expect(workflow.permissions).toEqual({});
+  expect(build["runs-on"]).toStartWith("macos-");
+  expect(build.permissions).toEqual({ contents: "read" });
+  expect(attach.permissions).toEqual({ contents: "write" });
+});
+
+test("every outside action is pinned to a full hash and its step names the version", () => {
+  const steps = [...build.steps, ...attach.steps].filter(({ uses }) => uses);
+  expect(steps).toHaveLength(4);
+  for (const { name, uses = "" } of steps) {
+    expect(uses).toMatch(PINNED);
+    const [action] = uses.split("@");
+    expect(name).toMatch(new RegExp(`\\(${action} v\\d+\\.\\d+\\.\\d+\\)$`));
+  }
+});
+
+test("the tag is compared first, and the gate runs before the build", () => {
+  const order = build.steps.map(({ run = "" }) => run);
+  const at = (text: string) => order.findIndex((run) => run.includes(text));
+  expect(at("$TAG")).toBe(1);
+  expect(at("bun run check")).toBeGreaterThan(at("--frozen-lockfile"));
+  expect(at("build:release")).toBeGreaterThan(at("bun run check"));
+});
+
+test("no step puts a value from GitHub into its script", () => {
+  for (const { run = "" } of [...build.steps, ...attach.steps])
+    expect(run).not.toContain("${{");
+});
+
+test("a second run after a partial upload replaces the files", () => {
+  expect(runOf(attach, "attach the files")).toMatch(
+    /gh release upload "\$TAG" .*--clobber/,
+  );
+});
+
+test("the build stops unless the tag is the version in package.json", async () => {
+  await withScratchDir(async (dir) => {
+    const cwd = join(dir, "checkout");
+    await mkdir(cwd);
+    await writeFile(join(cwd, "package.json"), JSON.stringify({ version }));
+    const compare = async (TAG: string) =>
+      Bun.spawn(
+        ["/bin/bash", "-eo", "pipefail", "-c", runOf(build, "Compare the tag")],
+        {
+          cwd,
+          env: { PATH: process.env.PATH, TAG },
+          stdout: "ignore",
+          stderr: "ignore",
+        },
+      ).exited;
+    expect(await compare(`v${version}`)).toBe(0);
+    for (const tag of [version, "v1.0.0", `v${version}-1`, "", "$(true)"])
+      expect({ tag, code: await compare(tag) }).toEqual({ tag, code: 1 });
+  });
+});

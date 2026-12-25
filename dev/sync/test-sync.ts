@@ -31,6 +31,8 @@ import type { SyncParts } from "../../src/sync/pass.ts";
 import type { JournalEntry } from "../../src/sync/journal.ts";
 import type { SyncResult } from "../../src/sync/result.ts";
 import { RunRecords, type RunScope } from "../../src/sync/run-records.ts";
+import { inTrial, type RecordFile } from "../../src/home/files.ts";
+import { TRIAL_TABLE } from "../../src/trial.ts";
 import type { FieldDefinition } from "../definitions/definitions.ts";
 import {
   type Gate,
@@ -84,6 +86,9 @@ type WorldOptions = {
   decisions?: string;
   fieldMappings?: FieldMappings;
   maxNewThingsProjects?: number;
+  isTrial?: boolean;
+  tableName?: string;
+  after?: World;
 };
 
 type SyncOptions = Partial<RunScope> & { kill?: KillSwitch };
@@ -91,7 +96,8 @@ type SyncOptions = Partial<RunScope> & { kill?: KillSwitch };
 export class World {
   readonly nocodb: TestNocoDb;
   readonly things: MemoryThings;
-  readonly files: SavedFiles = new Map();
+  readonly files: SavedFiles;
+  readonly isTrial: boolean;
   readonly fieldMappings: FieldMappings;
   readonly maxNewThingsProjects: number;
   format: ReplyFormat = "markdown";
@@ -108,6 +114,8 @@ export class World {
   ) {
     this.nocodb = nocodb;
     this.things = things;
+    this.files = options.after?.files ?? new Map();
+    this.isTrial = options.isTrial ?? false;
     this.decisions = options.decisions ?? "";
     this.fieldMappings = options.fieldMappings ?? FIELD_MAPPINGS;
     this.maxNewThingsProjects =
@@ -115,8 +123,10 @@ export class World {
   }
 
   static async open(options: WorldOptions = {}): Promise<World> {
-    const { projects, things, faults } = options;
-    const nocodb = await openTestNocoDb(options.records ?? [], SYNC_FIELDS);
+    const { projects, things, faults, after, isTrial, records = [] } = options;
+    const { tableName = isTrial ? TRIAL_TABLE : undefined } = options;
+    const nocodb = await openTestNocoDb(records, SYNC_FIELDS, tableName);
+    if (after) return new World(nocodb, after.things, options);
     const memory = openMemoryThings((data) => {
       fillThings(data, projects);
       things?.(data);
@@ -143,12 +153,17 @@ export class World {
       return this.interfere(stage, request);
     };
     const { address, token, tableId } = this.nocodb;
+    const { isTrial } = this;
     return {
-      things: this.things.source(kill),
-      table: await Table.open(new NocoDb(address, new Token(token)), tableId),
+      things: this.things.source(kill, isTrial),
+      table: await Table.open(
+        new NocoDb(address, new Token(token)),
+        tableId,
+        isTrial ? { writesOnlyTo: TRIAL_TABLE } : {},
+      ),
       records: await RunRecords.open(
         memoryHome(this.files, kill),
-        tableId,
+        { table: tableId, isTrial },
         () => this.now(),
       ),
       decisions: this.readDecisions(),
@@ -241,9 +256,10 @@ export class World {
     this.interfere = interfere;
   }
 
-  readonly #show = (reply: Reply) => {
+  readonly #show = async (reply: Reply): Promise<boolean> => {
     if (this.breakShowing) throw new Error("Not printed.");
     this.replies.push(reply);
+    return true;
   };
 
   async plan(scope: Partial<RunScope> = {}): Promise<SyncResult> {
@@ -284,8 +300,8 @@ export class World {
     return this.lines("journal.jsonl") as JournalEntry[];
   }
 
-  lines(name: Parameters<SavedFiles["get"]>[0]): object[] {
-    return (this.files.get(name) ?? "")
+  lines(name: RecordFile): object[] {
+    return (this.files.get(this.isTrial ? inTrial(name) : name) ?? "")
       .split("\n")
       .filter((line) => line !== "")
       .map((line) => JSON.parse(line) as object);

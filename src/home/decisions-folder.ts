@@ -15,17 +15,21 @@ import { defaultFolder } from "./home.ts";
 import { fold, followLinks, resolveAllowed } from "./real-home.ts";
 
 export const DECISIONS_FILE = "prjsync-decisions.md";
+export const TRIAL_DECISIONS_FILE = "prjsync-trial-decisions.md";
 
 export class DecisionsFolder {
   readonly folder: string;
   readonly file: string;
 
-  private constructor(folder: string) {
+  private constructor(folder: string, isTrial: boolean) {
     this.folder = folder;
-    this.file = join(folder, DECISIONS_FILE);
+    this.file = join(folder, isTrial ? TRIAL_DECISIONS_FILE : DECISIONS_FILE);
   }
 
-  static async open(named: string): Promise<DecisionsFolder> {
+  static async open(
+    named: string,
+    { isTrial }: { isTrial: boolean },
+  ): Promise<DecisionsFolder> {
     if (!isAbsolute(named))
       throw new Failure("The decisions folder must be an absolute path.");
     const folder = await resolveForThisBuild(named);
@@ -34,7 +38,7 @@ export class DecisionsFolder {
       throw new Failure(
         `The decisions folder ${named} is not there. Make it, or name another one with \`prjsync config --decisions-folder <folder>\`.`,
       );
-    return new DecisionsFolder(folder);
+    return new DecisionsFolder(folder, isTrial);
   }
 
   async read(): Promise<string | undefined> {

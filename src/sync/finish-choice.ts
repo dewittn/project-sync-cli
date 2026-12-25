@@ -135,11 +135,16 @@ async function carryOutChoice(
   const known = run.records.journal.changesFor(stored).length;
   const work = { recovery, tasks };
   const carried = await carryOutAll(parts, snapshot, work, run);
-  const { failures, alsoChanged } = carried;
+  const { failures, alsoChanged, leftOut } = carried;
   try {
     const outcome = await findOutcome(began, carried, known);
     const cleared = findCleared(stored.choice, outcome, read.fields);
-    const end: ChoiceEnd = { ...outcome, cleared, alsoChanged };
+    const end: ChoiceEnd = {
+      ...outcome,
+      cleared,
+      alsoChanged,
+      ...(leftOut.length ? { leftOut } : {}),
+    };
     const lines =
       end.outcome === "done"
         ? finalLines(stored.choice, cleared)

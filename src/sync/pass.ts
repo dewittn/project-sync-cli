@@ -31,6 +31,7 @@ import type { Clock, Run, RunRecords, RunScope } from "./run-records.ts";
 import {
   describeStep,
   type Snapshot,
+  type Step,
   type Task,
   type TaskTools,
   toTasks,
@@ -62,7 +63,7 @@ export type Prepared = {
 
 export type Carried = Pick<
   SyncResult,
-  "counts" | "names" | "changes" | "alsoChanged"
+  "counts" | "names" | "changes" | "leftOut" | "alsoChanged"
 > & {
   failures: WriteFailedIssue[];
 };
@@ -157,7 +158,9 @@ export async function prepare(
   const { table, records, decisions, fieldMappings, limits } = parts;
   const { shape } = table;
   const fields = resolveMapping(shape, fieldMappings);
-  const tools = { snapshot, fields, primaryKey: shape.primaryKey };
+  const { primaryKey } = shape;
+  const { isTrial } = records;
+  const tools = { snapshot, fields, primaryKey, isTrial };
   const recovery = recover(tools, {
     creations: await findInterrupted(parts),
     merges: records.merges.latest(),
@@ -268,6 +271,7 @@ export async function carryOutAll(
       const wasStopped = subjects.some((subject) => failed.has(subject));
       const outcome = wasStopped ? notTried(task) : await carryOut(task, tools);
       carried.changes.push(...outcome.changes);
+      carried.leftOut.push(...outcome.leftOut);
       carried.alsoChanged.push(...outcome.alsoChanged);
       if (!wasStopped && outcome.problems.length) carried.counts.failed++;
       else if (!wasStopped) count(carried, task);
@@ -303,6 +307,7 @@ function notTried(task: Task): TaskOutcome {
     problems: [],
     notTried: task.steps.map((step) => describeStep(task, step)),
     alsoChanged: [],
+    leftOut: [],
   };
 }
 
@@ -332,7 +337,9 @@ export function describeAll(tasks: Task[]): Carried {
   const carried = emptyCarried();
   for (const task of tasks) {
     count(carried, task);
-    carried.changes.push(...task.steps.map((step) => describeStep(task, step)));
+    const describe = (step: Step) => describeStep(task, step);
+    carried.changes.push(...task.steps.map(describe));
+    carried.leftOut.push(...task.leftOut.map(describe));
   }
   return carried;
 }
@@ -355,6 +362,7 @@ function emptyCarried(): Carried {
     projectsCreated: 0,
     finished: 0,
     failed: 0,
+    leftOut: 0,
   };
   const names: Names = {
     linked: [],
@@ -362,5 +370,12 @@ function emptyCarried(): Carried {
     projectsCreated: [],
     finished: [],
   };
-  return { counts, names, changes: [], alsoChanged: [], failures: [] };
+  return {
+    counts,
+    names,
+    changes: [],
+    leftOut: [],
+    alsoChanged: [],
+    failures: [],
+  };
 }

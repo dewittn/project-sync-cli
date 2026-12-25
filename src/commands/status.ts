@@ -1,4 +1,3 @@
-import { RunRecords } from "../sync/run-records.ts";
 import type { Command } from "./command.ts";
 import { describeConnection, describeSettings } from "./describe.ts";
 import { renderLastRun } from "./render-sync.ts";
@@ -12,8 +11,7 @@ export const statusCommand: Command = {
   options: { detailed: { type: "boolean", short: "d" } },
   async run(session, { detailed }) {
     const settings = await session.loadSettings();
-    const { tableId = "" } = settings;
-    const records = await RunRecords.open(session.home, tableId);
+    const records = await session.openRecords(settings);
     const lines = [
       ...describeSettings(session, settings),
       ...renderLastRun(records.lastRun()),

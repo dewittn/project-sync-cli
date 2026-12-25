@@ -30,7 +30,7 @@ async function callOnce(fake: FakeServer, timeoutMs?: number) {
 
 test("a missing server is named, with what is needed", async () => {
   process.execPath = "/nowhere/program";
-  await expect(Things.open()).rejects.toThrow(
+  await expect(Things.open({ isTrial: false })).rejects.toThrow(
     "The fake Things server is missing: there is no /nowhere/program. prjsync needs Things 3.26 or later",
   );
 });
@@ -55,7 +55,9 @@ test.each([
     await withScratchDir(async (dir) => {
       await makeBrokenPrograms(dir);
       process.execPath = join(dir, code);
-      const error = await Things.open().catch((reason: unknown) => reason);
+      const error = await Things.open({ isTrial: false }).catch(
+        (reason: unknown) => reason,
+      );
       expect(error).toBeInstanceOf(ThingsError);
       expect(String(error)).toContain(`${join(dir, code)} (${code}). `);
       expect(String(error)).toContain(advice);
@@ -76,7 +78,7 @@ test("a start that macOS forbids says what to do", async () => {
     },
   });
   try {
-    await expect(Things.open()).rejects.toThrow(
+    await expect(Things.open({ isTrial: false })).rejects.toThrow(
       "cannot be started: /some/program (EPERM). macOS did not allow it",
     );
   } finally {

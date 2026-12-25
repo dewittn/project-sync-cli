@@ -42,6 +42,7 @@ export type WriteResult =
     }
   | { ok: false; failure: WriteFailure; notes?: string };
 
+type WriterOptions = { isTrial: boolean; retryDelaysMs?: readonly number[] };
 type Subject = { what: string; title: string; id?: string };
 type Problem = { reason: string; written: Written };
 type FindProblem = (found: ProjectItem) => Problem | undefined;
@@ -67,10 +68,15 @@ class FailedWriteError extends Error {
 
 export class ProjectWriter {
   readonly #session: ToolCaller;
+  readonly #isTrial: boolean;
   readonly #retryDelaysMs: readonly number[];
 
-  constructor(session: ToolCaller, retryDelaysMs = RETRY_DELAYS_MS) {
+  constructor(
+    session: ToolCaller,
+    { isTrial, retryDelaysMs = RETRY_DELAYS_MS }: WriterOptions,
+  ) {
     this.#session = session;
+    this.#isTrial = isTrial;
     this.#retryDelaysMs = retryDelaysMs;
   }
 
@@ -187,6 +193,10 @@ export class ProjectWriter {
   }
 
   async #change(item: JsonObject): Promise<Sent> {
+    if (this.#isTrial)
+      throw new NotSentError(
+        "the trial is on, so nothing in Things is changed",
+      );
     const sentAt = performance.now();
     try {
       const answer = await this.#session.callTool("CreateOrUpdateItems", {

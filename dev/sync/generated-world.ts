@@ -12,13 +12,10 @@ const GENERATED_ID = /\b[Pp][a-h]\b/;
 const toId = (short: string) =>
   short.replace(GENERATED_ID, (id) => project(id, "").id);
 
-export async function openGeneratedWorld({
-  things,
-  records,
-  lastSynced,
-  ignored,
-  limits,
-}: PlanningInput): Promise<World> {
+export async function openGeneratedWorld(
+  { things, records, lastSynced, ignored, limits }: PlanningInput,
+  { isTrial = false }: { isTrial?: boolean } = {},
+): Promise<World> {
   const world = await World.open({
     projects: [
       ...things.open.map(({ id, title, notes, area, tags }) =>
@@ -45,6 +42,7 @@ export async function openGeneratedWorld({
       ),
     ],
     things: addArea,
+    isTrial,
     records: records.map(
       ({ Id: _id, "Progress Notes": _progress, ...record }) => ({
         ...record,
@@ -67,7 +65,7 @@ export async function openGeneratedWorld({
     table: tableId,
   }));
   world.files.set(
-    "synced-texts.jsonl",
+    isTrial ? "trial/synced-texts.jsonl" : "synced-texts.jsonl",
     lines.map((line) => `${JSON.stringify(line)}\n`).join(""),
   );
   return world;

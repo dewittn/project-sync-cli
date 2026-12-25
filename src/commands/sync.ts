@@ -13,15 +13,16 @@ import type { SyncResult } from "../sync/result.ts";
 import type { Listing, RunScope } from "../sync/run-records.ts";
 import type { Command, OptionValues } from "./command.ts";
 import {
+  isSecretFor,
   type LockedTools,
-  openRecords,
   runLocked,
   withBothSides,
   withoutClaim,
 } from "./locked-run.ts";
+import { describeTrial, TRIAL_TABLE } from "../trial.ts";
 import { renderDryRun, renderSync } from "./render-sync.ts";
 import { review, withTerminal } from "./review.ts";
-import { sendReply } from "./send-reply.ts";
+import { sendOutcome, sendReply } from "./send-reply.ts";
 
 const HELP = `Usage: prjsync sync [options]
 
@@ -44,6 +45,10 @@ What to ignore or defer goes in the decisions file. See \`prjsync config\`.
 With --agent the reply holds the rules and the first open issue, with the
 commands that can settle it.
 
+While the trial is on, a sync writes only to the table "${TRIAL_TABLE}", changes
+nothing in Things, and lists what it would have changed there. See
+\`prjsync config\`.
+
 Always sync a table from the same Mac. What was synced last is remembered there
 only, so a second Mac can overwrite an edit or make a project twice.`;
 
@@ -59,6 +64,8 @@ export const syncCommand: Command = {
     const settings = await session.loadSettings();
     const scope = readScope(values, settings);
     const isVerbose = values.verbose === true;
+    const trial = describeTrial(settings);
+    if (trial && !session.mode.isAgent) session.report.result(trial);
     if (values["dry-run"]) return planOnly(session, settings, scope, isVerbose);
     if (session.mode.isAgent) return syncForAgent(session, settings, scope);
     const isAnythingOpen = await syncForPerson(
@@ -84,7 +91,7 @@ async function syncForAgent(
     work: (parts, run, tools) =>
       answerSync(parts, scope, run, {
         ...tools,
-        show: (reply) => sendReply(session, settings, reply),
+        show: (reply) => sendOutcome(session, settings, reply),
       }),
   });
   await logAlsoChanged(session, result);
@@ -114,10 +121,11 @@ async function syncForPerson(
     }),
   });
   const { result, listing, unread, isStopAsked } = synced;
-  session.report.result(
+  await session.report.outcome(
     [...renderFinished(result), renderSync(result, listing, isVerbose)].join(
       "\n",
     ),
+    isSecretFor(settings),
   );
   await logAlsoChanged(session, result);
   if (unread !== undefined) {
@@ -175,7 +183,7 @@ async function planOnly(
 ): Promise<void> {
   const { file, text } = await session.readDecisions(settings);
   const decisions = parseDecisions(text, file);
-  const records = await openRecords(session, settings);
+  const records = await session.openRecords(settings);
   const result = await withBothSides(
     session,
     settings,

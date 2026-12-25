@@ -227,7 +227,10 @@ test.each<[string, unknown[], string]>([
   const results = [{ items: [] }, ...answers].map((structuredContent) => ({
     structuredContent,
   }));
-  const things = await Things.open({ fake: answeringServer(...results) });
+  const things = await Things.open({
+    isTrial: false,
+    fake: answeringServer(...results),
+  });
   try {
     await expect(things.readProjects()).rejects.toThrow(message);
   } finally {
@@ -241,7 +244,7 @@ test("a server that stops between two pages gives no partial list", async () => 
     { structuredContent: { items: [PROJECT], nextCursor: "1" } },
   );
   fake.args.push("exit:gone");
-  const things = await Things.open({ fake });
+  const things = await Things.open({ isTrial: false, fake });
   try {
     await expect(things.readProjects()).rejects.toThrow("gone");
   } finally {

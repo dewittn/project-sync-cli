@@ -1,6 +1,10 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DECISIONS_FILE } from "../../src/home/decisions-folder.ts";
+import {
+  DECISIONS_FILE,
+  TRIAL_DECISIONS_FILE,
+} from "../../src/home/decisions-folder.ts";
+import { TRIAL_TABLE } from "../../src/trial.ts";
 import type { FieldDefinition } from "../definitions/definitions.ts";
 import { openTestNocoDb, type TestNocoDb } from "../nocodb/test-nocodb.ts";
 import { FIELD_MAPPINGS } from "../planning/planning-data.ts";
@@ -25,13 +29,21 @@ type Options = {
   overrides?: object;
   records?: object[];
   fields?: FieldDefinition[];
+  isTrial?: boolean;
+  tableName?: string;
 };
 
 export async function withSyncCli(
   work: (cli: SyncCli) => Promise<void>,
-  { overrides = {}, records = listedRecords(), fields }: Options = {},
+  {
+    overrides = {},
+    records = listedRecords(),
+    fields,
+    isTrial = false,
+    tableName = isTrial ? TRIAL_TABLE : undefined,
+  }: Options = {},
 ): Promise<void> {
-  const nocodb = await openTestNocoDb(records, fields);
+  const nocodb = await openTestNocoDb(records, fields, tableName);
   try {
     await withTestCli(async (cli) => {
       const { testHome, checkout, source, userHome, dir } = cli;
@@ -41,6 +53,7 @@ export async function withSyncCli(
         nocodbToken: nocodb.token,
         tableId: nocodb.tableId,
         fieldMappings: FIELD_MAPPINGS,
+        ...(isTrial ? { trial: true } : {}),
       });
       await mkdir(folder);
       const made = await cli.run(["config", "--decisions-folder", folder]);
@@ -54,7 +67,10 @@ export async function withSyncCli(
       await work({
         ...cli,
         nocodb,
-        decisions: join(folder, DECISIONS_FILE),
+        decisions: join(
+          folder,
+          isTrial ? TRIAL_DECISIONS_FILE : DECISIONS_FILE,
+        ),
         thingsFile,
         projects: async () => {
           const data = (await Bun.file(thingsFile).json()) as FakeThingsData;

@@ -50,6 +50,9 @@ export type Queue = Situation & {
 
 const ONLY_FAILED = "write_failed:";
 const HASH_LENGTH = 16;
+const ONLY_IN_GOAL = "The trial is on, so only the Goal holds the merged text.";
+const DIFFER_IN_TRIAL =
+  "The note and the Goal were merged into the Goal, and the project or its record was changed since, so the text can not be replaced now.";
 const DIFFER_AGAIN =
   "The note and the Goal were merged, and one of them was edited since. The next sync brings them together, so the text can not be replaced now.";
 
@@ -223,10 +226,19 @@ function withCurrentText(issue: MergeIssue, prepared: Prepared): MergeIssue {
       (id) => String(id) === String(issue.record?.id),
     ) &&
     !isClosedStatus(textOf(row![status.title]) || null);
-  if (isPair && isSameText(project.notes, goal))
-    return { ...issue, merged: cleanText(goal) };
+  const wanted = tools.isTrial ? issue.note : goal;
+  if (isPair && isSameText(project.notes, wanted!))
+    return {
+      ...issue,
+      merged: cleanText(goal),
+      ...(tools.isTrial ? { why: `${issue.why} ${ONLY_IN_GOAL}` } : {}),
+    };
   const allowed = issue.allowed.filter((one) => one !== "text");
-  return { ...issue, allowed, why: DIFFER_AGAIN };
+  return {
+    ...issue,
+    allowed,
+    why: tools.isTrial ? DIFFER_IN_TRIAL : DIFFER_AGAIN,
+  };
 }
 
 export async function describeFacts(
