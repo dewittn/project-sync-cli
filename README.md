@@ -1,206 +1,61 @@
 # prjsync
 
-A CLI tool that synchronizes projects between Things 3 (macOS task manager) and
-NocoDB (database platform), enabling seamless project management across both
-platforms.
+A command-line tool that keeps the projects in Things 3 and a NocoDB table in sync, so the task list you work from and the board you use for the big picture never drift apart.
 
 ## Overview
 
-prjsync bridges the gap between Things 3 and NocoDB by providing intelligent,
-bidirectional synchronization of project data. The tool performs one-way sync
-from Things to NocoDB for project details (title, notes, UUID, area), while also
-supporting bidirectional status synchronization through tags. This allows you to
-manage your projects in Things 3 while maintaining a structured database in
-NocoDB, or update project statuses in NocoDB and have them automatically
-reflected as tags in Things 3.
+Things 3 is a task manager for the Mac. NocoDB turns a database into a spreadsheet or a Kanban board. `prjsync` keeps one record in a NocoDB table for each project in Things.
 
-Key capabilities include:
+Titles and areas go from Things to the table. The status goes from the table to Things, where it becomes a tag. Notes go both ways, and when both sides were edited the two texts are merged.
 
-- **Smart project matching** using UUID-first lookup with title-based fallback
-- **Flexible field mapping** to adapt to any NocoDB schema
-- **Bidirectional status sync** that maps NocoDB status values to Things tags
-- **Interactive record selection** with fuzzy search for manual linking
-- **Comprehensive verification** to ensure data integrity after sync
-- **Multiple operation modes** including dry-run, verbose, and debug modes
+A sync never asks anything in the middle, and it never guesses. Anything it can't decide is listed at the end, for a person to work through in the terminal, or for an AI agent that answers with the commands `prjsync` prints for it. Before each change, the old value is written to a journal.
 
 ## Why I Built This
 
 I created this CLI to help with my personal productivity workflow.
 
-While I manage projects and tasks using Things, I also like to maintain a Kanban
-board, using NocoDB, of my projects to provide more of an overview of what I'm
-working on. The issue is that these two applications are never in sync. While,
-it's not terribly challenging to update the data myself I wanted to try and
-automate the process.
+I manage my projects and tasks in Things, but I also like to keep a Kanban board of those projects in NocoDB, for a better overview of what I'm working on. The problem is that the two applications are never in sync. Updating the data by hand isn't terribly hard, but I wanted to try to automate the process.
 
-This CLI was my first exploration into AI assisted coding. The project was
-entirely coded by Claude Code but I came up with the design and functionality.
+I started this CLI on September 17, 2025, as my first exploration into AI-assisted coding, and I built that first version with Deno. The whole thing was coded by Claude Code, but I came up with the design and the functionality.
 
-## Features
-
-### Core Synchronization
-
-- **One-way data sync**: Things 3 projects → NocoDB records (title, UUID, notes,
-  area)
-- **Bidirectional status sync**: NocoDB Status field ↔ Things project tags
-- **UUID tracking**: Reliable project identification across syncs
-- **Smart matching**: Two-step search (UUID first, then title fallback)
-- **Field mapping system**: Configure flexible mappings between Things
-  properties and NocoDB fields
-
-### Status Tag Sync
-
-- Automatically syncs NocoDB Status field values to Things as tags
-- Removes outdated status tags and replaces with current status
-- Preserves non-status tags (e.g., "Important", "Urgent")
-- Skips completed and canceled projects
-- Creates status tags in Things automatically if they don't exist
-- Can be disabled with `--no-status-sync` flag
-
-### Interactive Features
-
-- **Record selection**: Fuzzy search through NocoDB records to manually link
-  projects
-- **Debug mode**: Step-by-step sync with detailed API information
-- **Verification mode**: Validate synced data against expected values
-- **Single project sync**: Target specific projects by UUID
-
-### Safety & Control
-
-- **Dry-run mode**: Preview all changes before applying
-- **Verbose output**: See detailed sync information for each project
-- **Error handling**: Comprehensive error messages with HTTP details
-- **Project filtering**: Automatically excludes completed and recurring projects
+That first version was a manual step in my weekly review, and it stopped at every project it couldn't match to ask me what to do. In late 2026 I had it rebuilt from scratch with Bun, with a different goal: a local AI model could run it once a week and leave me only the questions it can't settle.
 
 ## Quick Start
 
-### Installation
+**Prerequisites**
 
-**1. Install Deno:**
+- A Mac with Apple silicon
+- Things 3.26 or later, with its AI connections turned on
+- A NocoDB server, with a table for your projects and an API token
+
+**Installation**
 
 ```bash
-brew install deno
+curl -fsSL https://github.com/dewittn/project-sync-cli/releases/latest/download/install.sh | bash
 ```
 
-**2. Clone the repository:**
+This installs to `~/.local/bin` and needs no administrator password. A new installation is in trial: it writes only to a table named `Projects Testing`, and changes nothing in Things until you turn the trial off. [Set up a new machine](docs/README.md#set-up-a-new-machine) has the next steps.
+
+**Try it without Things or NocoDB**
+
+With [Bun](https://bun.sh) 1.5 you can go through a review on made-up projects, in a folder that is deleted afterwards:
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/dewittn/project-sync-cli.git
 cd project-sync-cli
+bun install
+bun run try:review
 ```
-
-### Run Your First Sync
-
-```bash
-deno task start
-```
-
-This will guide you through:
-
-1. NocoDB connection setup (URL, API token, table ID)
-2. Field mapping configuration
-3. Your first project sync
-
-**For detailed setup instructions, see
-[Getting Started Guide](docs/tutorials/getting-started.md).**
 
 ## Documentation
 
-Comprehensive documentation is organized using the
-[Diátaxis framework](https://diataxis.fr/) for easy navigation.
-
-**📚 [Full Documentation](docs/README.md)**
-
-### Quick Links
-
-- **New to prjsync?**
-  [Getting Started Tutorial](docs/tutorials/getting-started.md)
-- **Need to do something specific?** [How-To Guides](docs/how-to/)
-- **Looking for command details?**
-  [Commands Reference](docs/reference/commands.md)
-- **Want to understand how it works?**
-  [Architecture Explanation](docs/explanation/architecture.md)
-- **Contributing to the project?** [Development Guide](docs/development.md)
-
-### Documentation Categories
-
-#### Tutorials (Learning)
-
-- [Getting Started](docs/tutorials/getting-started.md) - First-time setup and
-  sync
-- [Field Mapping](docs/tutorials/field-mapping.md) - Interactive mapping
-  walkthrough
-
-#### How-To Guides (Tasks)
-
-- [Sync Projects](docs/how-to/sync-projects.md) - Different sync scenarios
-- [Status Tag Sync](docs/how-to/status-sync.md) - Bidirectional status setup
-- [Troubleshooting](docs/how-to/troubleshooting.md) - Common issues
-
-#### Reference (Information)
-
-- [Commands](docs/reference/commands.md) - Complete command reference
-- [Configuration](docs/reference/configuration.md) - Config file structure
-- [Interactive Prompts](docs/reference/interactive-prompts.md) - All prompts
-  explained
-- [Operation Modes](docs/reference/modes.md) - Verbose, Debug, Verification,
-  Dry-run
-
-#### Explanation (Understanding)
-
-- [Architecture](docs/explanation/architecture.md) - System design
-- [Project Structure](docs/explanation/project-structure.md) - Codebase
-  organization
-- [Sync Strategy](docs/explanation/sync-strategy.md) - How sync works
-
-## Security Considerations
-
-### Credential Storage
-
-⚠️ **Important:** NocoDB API tokens are stored in plain text in
-`~/.prjsync/config.json`.
-
-To protect your credentials:
-
-```bash
-# Set restrictive permissions on configuration
-chmod 600 ~/.prjsync/config.json
-chmod 700 ~/.prjsync
-```
-
-**Best practices:**
-
-- Never commit `~/.prjsync/config.json` to version control
-- Use NocoDB tokens with minimal required permissions
-- Rotate tokens regularly
-- Be aware that backups of your home directory will include the token
-
-For detailed security recommendations and high-security environment guidance,
-see the
-[Configuration Security Guide](docs/reference/configuration.md#security-considerations).
+- [How prjsync works](docs/README.md): installing, commands, settings, the trial, what is stored where and the known limits
+- [Security](SECURITY.md): what the tool can reach, and how it treats the token
+- [Test environment](dev/README.md): for work on the code
 
 ## AI Usage
 
-This project was entirely developed, and coded by Claude (Anthropic's AI
-assistant). AI was used for:
-
-- **Initial project architecture and scaffolding**: Setting up the Deno
-  TypeScript project structure with proper modularity
-- **API integration code**: Implementing the NocoDB REST API client and Things
-  AppleScript integration
-- **CLI command implementations**: Building interactive commands with proper
-  argument parsing and error handling
-- **Status tag sync feature**: Designing and implementing bidirectional status
-  synchronization logic
-- **Error handling and debugging features**: Adding comprehensive error
-  messages, debug mode, and verification capabilities
-- **Documentation**: Creating this README and inline code documentation
-- **Code refinements**: Iterative improvements based on testing and user
-  feedback
-
-The core logic, architecture decisions, and feature requirements were guided by
-development needs, with Claude providing implementation assistance and code
-generation.
+Claude, Anthropic's AI model, wrote the code, the tests, and the documentation in both versions, working in Claude Code. I decided what the tool does and how it behaves.
 
 ## License
 
