@@ -1,6 +1,7 @@
 import type {
   FieldChange,
   ProjectRef,
+  Property,
   RecordId,
   RecordRef,
   Resolution,
@@ -13,12 +14,13 @@ import type { AlsoChanged, Change, SyncIssue, Values } from "./result.ts";
 import type { FoundProject } from "./tasks.ts";
 
 export type Chooser = "agent" | "person";
+export type ChoiceResolution = Resolution | "none of them";
 
 export type Choice = {
   issueId: string;
   issue: { key: string; kind: SyncIssue["kind"] };
   by: Chooser;
-  resolution: Resolution;
+  resolution: ChoiceResolution;
   reason: string | null;
   question: string | null;
   text: string | null;
@@ -33,6 +35,9 @@ export type Choice = {
   facts: Facts;
   syncsStatus: boolean;
   ownerLines: OwnerLines;
+  isPicked?: true;
+  stopsIgnoring?: true;
+  onlyProperty?: Property;
 };
 
 export type WrittenPart = Pick<

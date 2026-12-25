@@ -229,7 +229,7 @@ function withCurrentText(issue: MergeIssue, prepared: Prepared): MergeIssue {
   return { ...issue, allowed, why: DIFFER_AGAIN };
 }
 
-async function describeFacts(
+export async function describeFacts(
   issue: SyncIssue,
   prepared: Prepared,
   retry: Step[] | undefined,
@@ -276,7 +276,7 @@ function whatIsAsked(issue: SyncIssue): unknown {
   };
 }
 
-async function hash(value: unknown): Promise<string> {
+export async function hash(value: unknown): Promise<string> {
   const bytes = new TextEncoder().encode(JSON.stringify(value ?? null));
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return new Uint8Array(digest).toHex().slice(0, HASH_LENGTH);

@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { project, withWorld } from "../../dev/sync/test-sync.ts";
-import { renderSync } from "./render-sync.ts";
+import { renderDryRun, renderSync } from "./render-sync.ts";
 
 const SHED = project("PShed", "Paint the shed");
 const KITE = project("PKite", "Fly the kite", { notes: "Blue silk." });
+const NONE_WAITING = { issues: [], deferred: [] };
 const FERNS = project("PFerns", "Water the ferns", {
   repeat: { every: 1, unit: "week" },
 });
@@ -12,7 +13,7 @@ const POND = project("PPond", "Dig a pond", {
   "completion-date": "2026-02-01T08:00:00Z",
 });
 
-test("An open project with a closed record: the summary names it, and also gone projects and different texts, and none is an open issue", async () => {
+test("An open project with a closed record: the summary names it, and also gone projects and different texts, and a plain sync gives each one line", async () => {
   const records = [
     {
       "Project Name": "Paint the shed",
@@ -43,7 +44,19 @@ test("An open project with a closed record: the summary names it, and also gone 
         `${JSON.stringify({ table: world.nocodb.tableId, ...pair })}\n`,
       );
       const result = await world.sync();
-      const text = renderSync(result);
+      const plain = renderSync(result, NONE_WAITING).split("\n");
+      expect(plain).toEqual([
+        "Sync finished. Projects: 1 unchanged",
+        "Records not added to Things: 1 (--verbose names them)",
+        expect.stringContaining("Projects that would be created in Things: 1."),
+        "Needs a look: 4",
+        "  Paint the shed: still open in Things, record 1 is On Hold",
+        "  Dig a pond: canceled in Things, record 2 is still active",
+        "  Learn to whistle: no longer in Things, record 3 is still active",
+        "  Fly the kite: the note and the Goal of record 4 differ",
+        "Nothing is waiting for you.",
+      ]);
+      const text = renderSync(result, NONE_WAITING, true);
       expect(text).toContain(
         "\nOpen projects whose record is closed: 1\n  Paint the shed: record 1 is On Hold\n",
       );
@@ -53,19 +66,12 @@ test("An open project with a closed record: the summary names it, and also gone 
       expect(text).toContain(
         "\nNotes and Goals left with different words: 1\n  Fly the kite: record 4. ",
       );
-      expect(text).toContain("\nOpen issues: 0");
-      expect(text).not.toContain("Water the ferns");
-      expect(renderSync(result, true)).toContain(
+      expect(text).toContain(
         "\nRepeating projects with an active record: 1\n  Water the ferns: record 6. ",
       );
       const label =
         "\nRecords without a project that were not added to Things: 1";
-      expect(text).toContain(
-        `${label}\n  Projects that would be created in Things: 1. That is more than the limit of 0, so none is. If they are all right, raise "maxNewThingsProjects" in config.json.\nOpen issues`,
-      );
-      expect(renderSync(result, true)).toContain(
-        `${label}\n  Fly a kite: record 5. `,
-      );
+      expect(text).toContain(`${label}\n  Fly a kite: record 5. `);
     },
   );
 });
@@ -74,7 +80,7 @@ test("the summary mentions what the ignore list names and nobody has", async () 
   await withWorld(
     { projects: [], decisions: "## Ignored records\n- 11" },
     async (world) => {
-      expect(renderSync(await world.sync())).toContain(
+      expect(renderSync(await world.sync(), NONE_WAITING)).toContain(
         "\nIn the decisions file, but not found: record 11\n",
       );
     },
@@ -86,10 +92,11 @@ test("a dry run shows no key for a merge that it only plans, and the sync shows 
     { "Project Name": "Fly the kite", Goal: "Red.", "Things UUID": KITE.id },
   ];
   await withWorld({ projects: [KITE], records }, async (world) => {
-    expect(renderSync(await world.plan())).not.toContain("Key:");
-    const { issues } = await world.sync();
+    expect(renderDryRun(await world.plan())).not.toContain("Key:");
+    const result = await world.sync();
+    const { issues } = result;
     const key = `Key: ${issues[0]!.key}`;
-    expect(renderSync(await world.sync())).toContain(key);
-    expect(renderSync(await world.plan())).toContain(key);
+    expect(renderSync(result, result, true)).toContain(key);
+    expect(renderDryRun(await world.plan())).toContain(key);
   });
 });

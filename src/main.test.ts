@@ -238,7 +238,7 @@ test("help and version need no config", async () => {
 test.each([
   [
     [],
-    "Name one of the commands: config, map, report, resolve, status, sync, test",
+    "Name one of the commands: config, map, report, resolve, review, status, sync, test",
   ],
   [["sink"], "Name one of the commands"],
   [["sync", "--debug"], "An option is unknown"],

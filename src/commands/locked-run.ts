@@ -9,6 +9,7 @@ import { Interruption } from "../home/interruption.ts";
 import type { Lock } from "../home/lock.ts";
 import type { Session } from "../session.ts";
 import type { Settings } from "../settings/settings.ts";
+import type { Chooser } from "../sync/choices.ts";
 import { type Decisions, parseDecisions } from "../sync/decisions.ts";
 import { editDecisions } from "../sync/decisions-edit.ts";
 import type { ChangeCount } from "../sync/journal.ts";
@@ -18,29 +19,42 @@ import {
   StoppedError,
   type SyncParts,
 } from "../sync/pass.ts";
+import type { FailedWrite } from "../sync/record-writer.ts";
 import { type Run, RunRecords } from "../sync/run-records.ts";
 import { renderFailures } from "./render-sync.ts";
 
 const LOCK_FILE = "sync.lock";
 const NOTHING_CHANGED = /nothing was changed/i;
 const PIECE_LENGTH = 8;
+const HIDDEN_TITLE =
+  "(a title with a part of the NocoDB token, which is not shown)";
+const HIDDEN_MESSAGE =
+  "A write failed. Its description holds a part of the NocoDB token, so it is not shown.";
 const NOTHING_BEFORE: DoneBefore = { failures: [], alsoChanged: [] };
 
 type LockedRun<T> = {
   start: (records: RunRecords) => Promise<Run>;
   work: (parts: SyncParts, run: Run, tools: LockedTools) => Promise<T>;
   mustEditDecisions?: boolean;
+  isInReview?: boolean;
 };
-export type LockedTools = { readDecisions: () => Promise<Decisions> };
+export type LockedTools = {
+  readDecisions: () => Promise<Decisions>;
+  isStopAsked: () => boolean;
+};
+
+export class BusyError extends Failure {
+  override name = "BusyError";
+}
 
 class StoppedRun extends Failure {
   override name = "StoppedRun";
   readonly #details: Record<string, unknown>;
 
-  constructor(error: unknown, run: Run) {
+  constructor(error: unknown, run: Run, reader: Chooser) {
     const { message, details } = describeError(error);
     const changes = run.countChanges();
-    super(describeStop(message, run));
+    super(describeStop(message, run, reader));
     this.#details = { ...details, changes };
   }
 
@@ -52,15 +66,17 @@ class StoppedRun extends Failure {
 export async function runLocked<T>(
   session: Session,
   settings: Settings,
-  { start, work, mustEditDecisions = false }: LockedRun<T>,
+  { start, work, mustEditDecisions = false, isInReview = false }: LockedRun<T>,
 ): Promise<T> {
   const { report, mode } = session;
   const lock = await takeLock(session);
-  const interruption = Interruption.watch(() =>
-    report.notice("Stopping after the project in progress."),
-  );
+  const interruption = isInReview
+    ? undefined
+    : Interruption.watch(() =>
+        report.notice("Stopping after the project in progress."),
+      );
   const stopIfAsked = () => {
-    if (interruption.isAsked) throw new Failure("The sync was stopped.");
+    if (interruption?.isAsked) throw new Failure("The sync was stopped.");
   };
   try {
     const { folder, file, text } = await session.readDecisions(settings);
@@ -75,29 +91,45 @@ export async function runLocked<T>(
         { records, decisions, decisionsText: text },
         (parts) =>
           work(
-            { ...parts, stopIfAsked, editDecisions: editorOf(folder) },
+            {
+              ...parts,
+              stopIfAsked,
+              editDecisions: editorOf(folder),
+              logFailure: (failure) => {
+                const { message, details } = withoutSecret(
+                  failure,
+                  isSecretFor(settings),
+                );
+                return report.logError(message, details);
+              },
+            },
             run,
             {
               readDecisions: async () => {
                 const now = await session.readDecisions(settings);
                 return parseDecisions(now.text, file);
               },
+              isStopAsked: () => interruption?.isAsked ?? false,
             },
           ),
       );
     } catch (error) {
       const isStopped = error instanceof StoppedError;
-      const stopped = new StoppedRun(isStopped ? error.cause : error, run);
+      const stopped = new StoppedRun(
+        isStopped ? error.cause : error,
+        run,
+        isInReview ? "person" : "agent",
+      );
       const before = isStopped ? error.before : NOTHING_BEFORE;
       const { failures } = before;
-      if (failures.length && !mode.isAgent)
+      if (failures.length && !mode.isAgent && !isInReview)
         report.notice(renderFailures(failures).join("\n"));
       if (!run.isFinished)
         await run.stop(stopped.message, before).catch(() => {});
       throw stopped;
     }
   } finally {
-    interruption.release();
+    interruption?.release();
     await lock.release();
   }
 }
@@ -115,7 +147,7 @@ async function takeLock({ home }: Session): Promise<Lock> {
   const lock = await home.lock(LOCK_FILE);
   if (!lock) {
     const holder = (await home.read(LOCK_FILE))?.trim() || "just now";
-    throw new Failure(
+    throw new BusyError(
       `Another sync is in progress, started ${holder}. This one changed nothing.`,
     );
   }
@@ -172,7 +204,20 @@ export function isSecretFor({
   return (text) => nocodbToken?.hasPieceIn(text, PIECE_LENGTH) ?? false;
 }
 
-function describeStop(message: string, run: Run): string {
+function withoutSecret(
+  { message, details }: FailedWrite,
+  isSecret: (text: string) => boolean,
+): FailedWrite {
+  const { title } = details;
+  const isHidden = typeof title === "string" && isSecret(title);
+  const known = isHidden ? { ...details, title: HIDDEN_TITLE } : details;
+  const said = isHidden
+    ? message.replaceAll(`"${title}"`, () => HIDDEN_TITLE)
+    : message;
+  return { message: isSecret(said) ? HIDDEN_MESSAGE : said, details: known };
+}
+
+function describeStop(message: string, run: Run, reader: Chooser): string {
   const { choices, journal } = run.records;
   const all = choices.all();
   const ended = all.flatMap(({ end, ...stored }) =>
@@ -180,31 +225,40 @@ function describeStop(message: string, run: Run): string {
   );
   const known = [
     ...ended.map((one) =>
-      one.runId === run.id ? describeOutcome(one) : describeEarlier(one),
+      one.runId === run.id
+        ? describeOutcome(one, reader)
+        : describeEarlier(one, reader),
     ),
     ...all
       .filter(({ end }) => !end)
-      .map((one) => describeUnfinished(one, journal.countChangesFor(one))),
+      .map((one) =>
+        describeUnfinished(one, journal.countChangesFor(one), reader),
+      ),
   ];
   const changes = run.countChanges();
   const isAnyMade = changes.made + changes.unclear > 0;
   const cause = isAnyMade || known.length ? withoutClaim(message) : message;
   if (known.length) return [cause, ...known].join(" ");
-  return withProgress(cause, changes);
+  return withProgress(cause, changes, run.isFinished);
 }
 
-function withoutClaim(message: string): string {
+export function withoutClaim(message: string): string {
   return message.replace(/,? so nothing was changed\b/i, "");
 }
 
-function withProgress(message: string, { made, unclear }: ChangeCount): string {
+function withProgress(
+  message: string,
+  { made, unclear }: ChangeCount,
+  isFinished: boolean,
+): string {
+  const rest = isFinished ? "" : ", and the next sync finishes the rest";
   if (made + unclear === 0)
     return NOTHING_CHANGED.test(message)
       ? message
       : `${message} Nothing was changed.`;
   if (made === 0)
-    return `${message} ${unclear} ${unclear === 1 ? "change" : "changes"} may have been made before that, and the next sync finishes the rest.`;
+    return `${message} ${unclear} ${unclear === 1 ? "change" : "changes"} may have been made before that${rest}.`;
   const sure = made === 1 ? "1 change was made" : `${made} changes were made`;
   const doubt = unclear ? `, ${unclear} more may have been made` : "";
-  return `${message} ${sure} before that${doubt}, and the next sync finishes the rest.`;
+  return `${message} ${sure} before that${doubt}${rest}.`;
 }

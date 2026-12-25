@@ -2,6 +2,7 @@ import { Failure } from "../failure.ts";
 import type { Token } from "./token.ts";
 
 const CODE = /^ERR_[A-Z_]{1,60}$/;
+const REQUEST = /\b(?:GET|POST|PATCH|DELETE) \S+ failed: (NocoDB )?/g;
 const HIDDEN_CODE = "one that is not shown";
 
 export type Written = "no" | "maybe" | "yes";
@@ -64,6 +65,12 @@ export class NotSentError extends Failure {
   override get details(): Record<string, unknown> {
     return { written: "no" satisfies Written };
   }
+}
+
+export function withoutRequest(message: string): string {
+  return message.replace(REQUEST, (_, isNamed?: string) =>
+    isNamed ? "NocoDB " : "NocoDB: ",
+  );
 }
 
 export function describeRefusal(

@@ -8,9 +8,17 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
+import {
+  refuseOneRecord,
+  withEveryIssueCli,
+} from "../../dev/cli/every-issue-cli.ts";
+import { Pty } from "../../dev/cli/pty.ts";
 import { withSyncCli } from "../../dev/cli/sync-cli.ts";
+import { readLog } from "../../dev/cli/test-cli.ts";
 import { unusedAddress } from "../../dev/nocodb/test-nocodb.ts";
 import { SCENARIOS } from "../../dev/scenarios/scenarios.ts";
+import { fillThings, project, SYNC_FIELDS } from "../../dev/sync/test-sync.ts";
+import { buildFakeThingsData } from "../../dev/things/fake-data.ts";
 import { DECISIONS_FILE } from "../home/decisions-folder.ts";
 
 const EXACT = SCENARIOS[0]!.things[0]!.id;
@@ -33,7 +41,7 @@ async function filesIn(folder: string): Promise<Record<string, string>> {
 }
 
 test.concurrent(
-  "No terminal: sync prints a summary and the open issues and nothing else. Issues are left open: the exit code is zero. Asking for the status: it describes the last run",
+  "No terminal: sync asks nothing and exits after the summary. Issues are left open: the exit code is zero. Asking for the status: it describes the last run",
   async () => {
     await withSyncCli(async ({ run, testHome, nocodb, written }) => {
       const { exitCode, stdout, stderr } = await run(["sync"]);
@@ -42,9 +50,12 @@ test.concurrent(
       expect(lines[0]).toBe(
         "Sync finished. Projects: 1 updated, 1 linked to a record, 5 added to NocoDB, 1 added to Things",
       );
-      expect(stdout).toContain("\nOpen issues: 3\n");
-      expect(stdout).toContain(`\n    Key: notes_merged:${EXACT}:1:`);
-      expect(lines).toHaveLength(3 + 3 * 2 + 1);
+      expect(lines.slice(-3)).toEqual([
+        "Waiting for you: 3",
+        "Run `prjsync review` to go through them.",
+        "",
+      ]);
+      expect(stdout).not.toContain("Key:");
 
       for (const name of RECORD_FILES)
         expect((await stat(join(testHome, name))).mode & 0o777).toBe(0o600);
@@ -62,6 +73,7 @@ test.concurrent(
       expect(again.stdout).toStartWith(
         "Sync finished. Projects: 8 unchanged\n",
       );
+      expect(again.stdout).toContain(`\n    Key: notes_merged:${EXACT}:1:`);
       expect(again.stderr).toContain("GET ");
       expect(again.stderr).not.toContain(nocodb.token);
       expect(written()).toBe(before);
@@ -157,7 +169,7 @@ test.concurrent(
         await child.exited;
       }
       nocodb.gate = async () => {};
-      expect((await run(["sync"])).stdout).toContain("\nOpen issues: 3\n");
+      expect((await run(["sync"])).stdout).toContain("\nWaiting for you: 3\n");
       const found = await rows();
       expect(found).toHaveLength(9);
       const uuids = found.map((row) => row["Things UUID"]).filter(Boolean);
@@ -234,13 +246,294 @@ test.concurrent(
 );
 
 test.concurrent(
+  "Ctrl-C, which a terminal sends to the whole group, leaves Things running until the project in progress is finished",
+  async () => {
+    await withSyncCli(async (cli) => {
+      const child = cli.start([], "pipe");
+      let isStopped = false;
+      cli.nocodb.gate = async (stage, { method, body }) => {
+        const isIt = JSON.stringify(body ?? "").includes("Six boards.");
+        if (isStopped || stage !== "before" || method !== "PATCH" || !isIt)
+          return;
+        isStopped = true;
+        process.kill(-child.pid, "SIGINT");
+        await Bun.sleep(200);
+      };
+      const said = await new Response(child.stderr as ReadableStream).text();
+      expect(await child.exited).toBe(1);
+      expect(said).toStartWith("Stopping after the project in progress.\n");
+      expect(said).toContain("Error: The sync was stopped.");
+      expect(said).not.toContain("Failed before it stopped");
+      const journal = await readFile(
+        join(cli.testHome, "journal.jsonl"),
+        "utf8",
+      );
+      expect(journal).toMatch(/"side":"things"/);
+      expect(journal).not.toMatch(/"written":"(maybe|no)"/);
+    });
+  },
+  30_000,
+);
+
+test.concurrent(
+  "a second Ctrl-C ends the sync at once, and one during the last reading asks nothing",
+  async () => {
+    await withSyncCli(async ({ start, nocodb }) => {
+      const reached = Promise.withResolvers<void>();
+      nocodb.gate = async (stage, { method }) => {
+        if (stage !== "before" || method === "GET") return;
+        reached.resolve();
+        await new Promise(() => {});
+      };
+      const child = start([], "pipe");
+      await reached.promise;
+      child.kill("SIGINT");
+      const reader = (child.stderr as ReadableStream).getReader();
+      const { value } = await reader.read();
+      expect(new TextDecoder().decode(value as Uint8Array)).toStartWith(
+        "Stopping after the project in progress.",
+      );
+      child.kill("SIGINT");
+      await child.exited;
+      expect(child.signalCode).toBe("SIGINT");
+    });
+    await withEveryIssueCli(async (cli) => {
+      const runs = join(cli.testHome, "runs.jsonl");
+      const pty = new Pty(cli);
+      let isAsked = false;
+      cli.nocodb.gate = async () => {
+        if (isAsked || !(await Bun.file(runs).exists())) return;
+        if (!(await readFile(runs, "utf8")).includes('"event":"finished"'))
+          return;
+        isAsked = true;
+        child.kill("SIGINT");
+        await pty.see("Stopping after");
+      };
+      const child = pty.start(["sync"]);
+      expect(await child.exited).toBe(0);
+      expect(isAsked).toBeTrue();
+      expect(pty.screen).toContain("Sync finished.");
+      expect(pty.screen).toContain("Run `prjsync review` to go through them.");
+      expect(pty.screen).not.toContain("Do you want to go through them now?");
+      pty.close();
+    });
+  },
+  30_000,
+);
+
+test.concurrent(
+  "the Things server has a group of its own, and ends when prjsync is killed",
+  async () => {
+    await withSyncCli(async ({ start, nocodb }) => {
+      const reached = Promise.withResolvers<void>();
+      nocodb.gate = async (stage, { method }) => {
+        if (stage !== "before" || method === "GET") return;
+        reached.resolve();
+        await new Promise(() => {});
+      };
+      const child = start();
+      await reached.promise;
+      const ask = (command: string[]) =>
+        Bun.spawnSync(command).stdout.toString().trim();
+      const server = ask(["/usr/bin/pgrep", "-P", String(child.pid)]);
+      expect(server).toMatch(/^\d+$/);
+      const group = () => ask(["/usr/bin/pgrep", "-g", server]);
+      expect(group()).toBe(server);
+      child.kill("SIGKILL");
+      await child.exited;
+      const deadline = Date.now() + 5_000;
+      while (group() && Date.now() < deadline) await Bun.sleep(20);
+      expect(group()).toBe("");
+    });
+  },
+  30_000,
+);
+
+test.concurrent(
+  "NocoDB is gone after the last change: the summary still names every project, and nothing is said to be left to finish",
+  async () => {
+    await withSyncCli(async ({ run, nocodb, testHome, ...cli }) => {
+      let writes = 0;
+      const records = await cli.rows();
+      nocodb.gate = async () => {};
+      const whole = await run(["sync", "--dry-run"]);
+      const wanted = whole.stdout.split("\n")[0]!.split("Projects: ")[1]!;
+      const runs = join(testHome, "runs.jsonl");
+      nocodb.gate = async (stage, { method }) => {
+        if (method !== "GET") writes++;
+        const isFinished =
+          (await Bun.file(runs).exists()) &&
+          (await readFile(runs, "utf8")).includes('"event":"finished"');
+        if (stage === "before" && isFinished)
+          return new Response("{}", { status: 400 });
+      };
+      const { exitCode, stdout, stderr } = await run(["sync"]);
+      expect(records.length).toBeGreaterThan(0);
+      expect(writes).toBeGreaterThan(0);
+      expect(exitCode).toBe(0);
+      expect(stdout).toStartWith(`Sync finished. Projects: ${wanted}\n`);
+      expect(stdout).toContain("Linked to a record:\n  ");
+      expect(stdout).toContain("Added to NocoDB:\n  ");
+      expect(stdout).toContain("Waiting for you: 3\n");
+      expect(stdout).toEndWith("Run `prjsync review` to go through them.\n");
+      expect(stderr).toMatch(
+        /^Warning: The sync is finished, but [^\n]+HTTP 400[^\n]+\n$/,
+      );
+      expect(stderr).not.toMatch(/finishes the rest|nothing was changed|http:/);
+    });
+    await withSyncCli(async ({ run, nocodb, testHome }) => {
+      const runs = join(testHome, "runs.jsonl");
+      nocodb.gate = async (stage) => {
+        const isFinished =
+          (await Bun.file(runs).exists()) &&
+          (await readFile(runs, "utf8")).includes('"event":"finished"');
+        if (stage === "before" && isFinished)
+          return new Response("{}", { status: 400 });
+      };
+      const agent = await run(["sync", "--agent"]);
+      expect(agent.exitCode).toBe(1);
+      expect(agent.stderr).toContain("The sync is finished, but its reply");
+      expect(agent.stderr).toMatch(/ \d+ changes were made before that\.\n$/);
+    });
+  },
+  30_000,
+);
+
+test.concurrent(
+  "a failed write is in the log once, with the request, the status and whether it was written, and never with the server's own text",
+  async () => {
+    await withEveryIssueCli(async (cli) => {
+      const { token } = cli.nocodb;
+      cli.nocodb.gate = async (stage, request) => {
+        const refused = await refuseOneRecord(stage, request);
+        if (!refused) return;
+        const text = `the kettle said ${token}`;
+        return Response.json({ msg: text, error: text }, { status: 400 });
+      };
+      const failures = async () =>
+        (await readLog(cli.testHome)).filter(({ level }) => level === "error");
+      await cli.run(["sync"]);
+      const wanted = {
+        method: "PATCH",
+        status: 400,
+        written: "no",
+        fields: ["Goal"],
+        change: expect.any(String),
+      };
+      expect(await failures()).toEqual([
+        expect.objectContaining({ ...wanted, command: "sync" }),
+      ]);
+      const pty = new Pty(cli);
+      const child = pty.start(["review"]);
+      for (let turn = 0; turn < 6; turn++) await pty.pick("Leave it for now");
+      await pty.pick("Try again");
+      await pty.see("The request is in prjsync.log.");
+      await pty.see("> ");
+      pty.write("q");
+      expect(await child.exited).toBe(0);
+      pty.close();
+      expect((await failures()).slice(1)).toEqual([
+        expect.objectContaining({ ...wanted, command: "review" }),
+      ]);
+      const known = await cli.run(["report", "--json"]);
+      const text = await readFile(
+        join(cli.testHome, "issue-ids.jsonl"),
+        "utf8",
+      );
+      const { id } = text
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { id: string; key?: string })
+        .findLast(({ key }) => key?.startsWith("write_failed:"))!;
+      expect(known.exitCode).toBe(0);
+      await cli.run(["resolve", id, "--retry"]);
+      await cli.run(["resolve", id, "--retry"]);
+      expect((await failures()).slice(2)).toEqual([
+        expect.objectContaining({ ...wanted, command: "resolve" }),
+      ]);
+      const log = await readFile(join(cli.testHome, "prjsync.log"), "utf8");
+      expect(log).not.toContain(token);
+      expect(log).not.toContain("kettle");
+    });
+  },
+  30_000,
+);
+
+test.concurrent(
+  "a change that Things refuses is in the log without the words of Things",
+  async () => {
+    await withSyncCli(async ({ run, thingsFile, testHome }) => {
+      const data = buildFakeThingsData();
+      data.faults = { failsAfter: "CreateOrUpdateItems" };
+      await writeFile(thingsFile, JSON.stringify(data));
+      await run(["sync"]);
+      expect(await readFile(join(testHome, "journal.jsonl"), "utf8")).toContain(
+        "Internal error",
+      );
+      const failures = (await readLog(testHome)).filter(
+        ({ level }) => level === "error",
+      );
+      expect(failures.length).toBeGreaterThan(0);
+      for (const { message, written, title } of failures) {
+        expect(message).toMatch(
+          / in Things failed\. .+ The reason is in journal\.jsonl\.$/,
+        );
+        expect(written).toMatch(/^(yes|maybe)$/);
+        expect(title).toBeString();
+      }
+      expect(JSON.stringify(failures)).not.toContain("Internal error");
+    });
+    await withSyncCli(
+      async ({ run, thingsFile, testHome, nocodb }) => {
+        const piece = nocodb.token.slice(3, 14);
+        const title = `Lute ${piece}`;
+        const data = buildFakeThingsData();
+        fillThings(data, [project("PLute", title, { notes: "Two coats." })]);
+        await fetch(
+          `${nocodb.address}/api/v2/tables/${nocodb.tableId}/records`,
+          {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "xc-token": nocodb.token,
+            },
+            body: JSON.stringify({
+              "Project Name": title,
+              Goal: "Two coats.",
+              Status: "Backlog",
+              "Things UUID": project("PLute", "").id,
+            }),
+            proxy: false,
+          },
+        );
+        data.faults = { ignoredFields: ["tags"] };
+        await writeFile(thingsFile, JSON.stringify(data));
+        await run(["sync", "--uuid", project("PLute", "").id]);
+        const log = await readLog(testHome);
+        expect(log.map(({ level }) => level)).toEqual(["error"]);
+        expect(log[0]).toMatchObject({
+          title: expect.stringContaining("which is not shown"),
+          message: expect.stringMatching(
+            /^Setting the status tag of \(a title with a part of the NocoDB token, which is not shown\) in Things failed\./,
+          ),
+          written: "maybe",
+        });
+        expect(JSON.stringify(log)).not.toContain(piece);
+      },
+      { records: [], fields: SYNC_FIELDS },
+    );
+  },
+  30_000,
+);
+
+test.concurrent(
   "One project only, and without the status sync",
   async () => {
     await withSyncCli(async ({ run, rows }) => {
       const args = ["sync", "--no-status-sync", "--uuid", EXACT];
       const { stdout } = await run(args);
       expect(stdout).toStartWith("Sync finished. Projects: 1 linked");
-      expect(stdout).toContain("\nOpen issues: 1\n");
+      expect(stdout).toContain("\nWaiting for you: 3\n");
       expect(await rows()).toHaveLength(4);
       expect((await run(["status"])).stdout).toContain(
         ` (only ${EXACT}, without the status sync)\n`,
@@ -362,6 +655,128 @@ test.concurrent(
       },
       { overrides: { fieldMappings: {} } },
     );
+  },
+  30_000,
+);
+
+const QUESTION = "Do you want to go through them now?";
+
+test.concurrent(
+  "Nothing is open: no question is asked, also in a terminal",
+  async () => {
+    await withSyncCli(
+      async (cli) => {
+        const data = buildFakeThingsData();
+        fillThings(data, [project("Pond", "Dig a pond")]);
+        await writeFile(cli.thingsFile, JSON.stringify(data));
+        const pty = new Pty(cli);
+        const child = pty.start(["sync"]);
+        expect(await child.exited).toBe(0);
+        await pty.see("Nothing is waiting for you.\r\n");
+        expect(pty.screen).not.toContain(QUESTION);
+        pty.close();
+      },
+      { records: [], fields: SYNC_FIELDS },
+    );
+  },
+  30_000,
+);
+
+test.concurrent(
+  "A project has no match: the sync carries on without asking, and asks once when its work is done",
+  async () => {
+    await withEveryIssueCli(async (cli) => {
+      const pty = new Pty(cli);
+      const child = pty.start(["sync"]);
+      await pty.see(QUESTION);
+      const saved = await readFile(join(cli.testHome, "runs.jsonl"), "utf8");
+      expect(saved.trim().split("\n").at(-1)).toContain('"event":"listed"');
+      const written = cli.written();
+      expect(written).toBeGreaterThan(0);
+      await pty.pick("No, later");
+      await pty.see("Run `prjsync review` to go through them.");
+      expect(await child.exited).toBe(0);
+      expect(cli.written()).toBe(written);
+      expect(pty.screen.split(QUESTION)).toHaveLength(2);
+
+      const dry = pty.start(["sync", "--dry-run"]);
+      expect(await dry.exited).toBe(0);
+      const agent = pty.start(["sync", "--agent"]);
+      expect(await agent.exited).toBe(0);
+      await pty.see("Open issues: ");
+      expect(pty.screen.split(QUESTION)).toHaveLength(2);
+      pty.close();
+    });
+  },
+  30_000,
+);
+
+test.concurrent(
+  "A project is still open although its record is closed: the summary names it and says why, raises no issue, and with twenty of them the question is still on the screen",
+  async () => {
+    const titles = Array.from(
+      { length: 20 },
+      (_, index) =>
+        `Repaint the garden bench number ${index + 1} before the summer guests arrive`,
+    );
+    const open = titles.map((title, index) => project(`Bench${index}`, title));
+    const records = titles.map((title, index) => ({
+      "Project Name": title,
+      Status: "Canceled",
+      "Things UUID": open[index]!.id,
+    }));
+    const [twin, similar] = ["Tune the zither", "Tune a zither"];
+    const extra = { "Project Name": similar, Status: "Backlog" };
+    await withSyncCli(
+      async (cli) => {
+        const data = buildFakeThingsData();
+        fillThings(data, [...open, project("Zither", twin)]);
+        await writeFile(cli.thingsFile, JSON.stringify(data));
+        const pty = new Pty(cli);
+        const child = pty.start(["sync"]);
+        await pty.see(QUESTION);
+        await pty.pick("No, later");
+        expect(await child.exited).toBe(0);
+        const lines = pty.screen
+          .split("\n")
+          .map((line) => line.split("\r").at(-1)!);
+        const named = lines.filter((line) => line.includes("still open in"));
+        expect(named).toHaveLength(20);
+        expect(named[0]).toMatch(/^ {2}Repaint .*…: still open in Things, /);
+        expect(lines).toContain("Needs a look: 20");
+        expect(lines).toContain("Waiting for you: 1");
+        for (const line of named)
+          expect(Bun.stringWidth(line)).toBeLessThanOrEqual(80);
+        const end = lines.findIndex((line) => line.startsWith("> "));
+        const visible = lines.slice(end - 23, end + 1);
+        expect(visible).toContain(QUESTION);
+        expect(visible).toContain("Waiting for you: 1");
+        pty.close();
+      },
+      { records: [...records, extra], fields: SYNC_FIELDS },
+    );
+  },
+  30_000,
+);
+
+test.concurrent(
+  "An ordinary sync: the summary has no detail but the names of projects linked or created and of those that need attention, and its counts are the agent's",
+  async () => {
+    await withSyncCli(async (cli) => {
+      const { stdout } = await cli.run(["sync"]);
+      const named = stdout.split("\n").filter((line) => line.startsWith("  "));
+      expect(stdout).toContain(
+        "\nLinked to a record:\n  Build a cedar birdhouse\n",
+      );
+      expect(named).toHaveLength(1 + 5 + 1);
+      const [, ofPerson] = /Projects: (.*)/.exec(stdout)!;
+      await withSyncCli(async (other) => {
+        const agent = await other.run(["sync", "--agent"]);
+        expect(agent.stdout).toContain(ofPerson!);
+        const [, open] = /Waiting for you: (\d+)/.exec(stdout)!;
+        expect(agent.stdout).toContain(`Open issues: ${open}`);
+      });
+    });
   },
   30_000,
 );

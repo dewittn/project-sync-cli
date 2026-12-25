@@ -6,7 +6,7 @@ import {
   joinChanges,
   sortChanges,
 } from "./choice-outcome.ts";
-import { findWork } from "./choice-work.ts";
+import { findWork, type Work } from "./choice-work.ts";
 import type {
   Choice,
   ChoiceEnd,
@@ -33,7 +33,6 @@ import {
 import { examine, type Situation } from "./queue.ts";
 import type { FinishedChoice, WriteFailedIssue } from "./result.ts";
 import type { Run } from "./run-records.ts";
-import type { Task } from "./tasks.ts";
 
 type Finished = {
   parts: SyncParts;
@@ -54,9 +53,9 @@ type Began = {
   earlier: ReturnType<typeof sortChanges>;
 };
 
-const OWNER_WROTE =
+export const OWNER_WROTE =
   "the owner has written about it in the decisions file since it was chosen, and that comes first";
-const STILL_OPEN = "The issue is still open after it.";
+const STILL_OPEN = "It is still open after that.";
 
 export async function finishOpenChoices(
   parts: SyncParts,
@@ -105,7 +104,7 @@ export async function finishChoice(
   if (!isCarriedOut && hasOwnerWritten(parts.decisions, choice))
     return drop(began, OWNER_WROTE);
   if ("obstacle" in work) return drop(began, work.obstacle);
-  return carryOutChoice(began, situation, work.tasks);
+  return carryOutChoice(began, situation, work);
 }
 
 async function drop(began: Began, why: string): Promise<Finished> {
@@ -125,10 +124,14 @@ async function drop(began: Began, why: string): Promise<Finished> {
 async function carryOutChoice(
   began: Began,
   { snapshot }: Situation,
-  tasks: Task[],
+  { tasks, settles = [] }: Extract<Work, { tasks: unknown }>,
 ): Promise<Finished> {
   const { parts, stored, prepared, run, read } = began;
-  const { recovery } = prepared;
+  const { settled } = prepared.recovery;
+  const recovery = {
+    ...prepared.recovery,
+    settled: [...settled, ...settles],
+  };
   const known = run.records.journal.changesFor(stored).length;
   const work = { recovery, tasks };
   const carried = await carryOutAll(parts, snapshot, work, run);

@@ -106,9 +106,9 @@ export function replyToChoice(
     ? `${others.length ? NOTHING_MORE : NOTHING_CHANGED} ${describeRefusal(refusal)}`
     : describeOutcome(chosen!);
   const reply: Reply = {
-    message: [...others.map(describeEarlier), outcome].join(" "),
+    message: [...others.map((one) => describeEarlier(one)), outcome].join(" "),
     notes: [
-      ...others.flatMap(describeEffects),
+      ...others.flatMap((one) => describeEffects(one)),
       ...(chosen ? describeEffects(chosen) : []),
       ...(added.length
         ? [

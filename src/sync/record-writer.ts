@@ -18,6 +18,12 @@ export type WriteOutcome = {
   problem: string | null;
   id?: RecordId;
   held?: string;
+  failure?: Partial<FailedWrite>;
+};
+
+export type FailedWrite = {
+  message: string;
+  details: Record<string, unknown>;
 };
 
 const NOT_WRITTEN = "This was not written.";
@@ -162,6 +168,7 @@ async function attempt(
       written: said ?? written,
       problem: said ? error.message : `${error.message} ${describe(written)}`,
       id: createdId(),
+      failure: { details: error.details },
     };
   }
 }

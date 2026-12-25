@@ -22,6 +22,16 @@ The files that `test:mirror` names in `package.json` are written once and run at
 
 `withTestCli` in `cli/test-cli.ts` runs `prjsync` from a copy of the source in a scratch folder, so its default home folder is a scratch folder too. `withSyncCli` in `cli/sync-cli.ts` adds a table, a config and a decisions file.
 
+`walkThrough` in `review/scripted-review.ts` runs a review on a `World` with a list of answers, each a part of the label to choose. A function in the list runs while the question is on screen. `Pty` in `cli/pty.ts` runs `prjsync` in a terminal of its own, 80 columns wide, and types. It sends Return apart from the text before it, because prjsync takes the two together for a paste.
+
+To try a review yourself, on made-up data in a folder that is deleted afterwards:
+
+```bash
+bun run try:review
+```
+
+It shows one item of each kind. It needs no container and touches neither Things nor a NocoDB.
+
 ## Local NocoDB
 
 `bun --no-env-file dev/mirror/rebuild.ts` deletes the local copy and builds it again: the `Projects` table, the export's records, then the scenarios' records. It checks both input files before it deletes anything.

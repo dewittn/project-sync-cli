@@ -1,40 +1,56 @@
+import { withoutRequest } from "../nocodb/request-error.ts";
 import type { RecordRef } from "../planning/plan.ts";
 import type {
   Choice,
   ChoiceEnd,
+  Chooser,
   StoredChoice,
   WrittenPart,
 } from "../sync/choices.ts";
 import type { ChangeCount } from "../sync/journal.ts";
+import { OWNER_WROTE } from "../sync/finish-choice.ts";
 import { hasBrokenLines } from "../sync/missing-facts.ts";
 import type { AlsoChanged, FinishedChoice } from "../sync/result.ts";
 import { isSameId } from "../sync/values.ts";
 import { inQuotes, toOneLine } from "./one-line.ts";
 
+const YOU_WROTE = OWNER_WROTE.replace("the owner has", "you have");
 const SAID_AT_THE_TIME =
   / (This was not written|It (may have been|was) written all the same)\./g;
 
-export function describeChoice({ choice, end }: FinishedChoice): string {
-  const what = whatWasChosen(choice);
+export function describeChoice(
+  { choice, end }: FinishedChoice,
+  reader: Chooser = "agent",
+): string {
+  const what = whatWasChosen(choice, reader);
   if (end.outcome === "done")
     return [`${what}.`, ...describeFound(end)].join(" ");
   const known = describeWritten(end);
-  if (end.outcome === "dropped")
-    return `Not carried out: ${what}. ${known} The reason is that ${end.why}.`;
-  const why = toOneLine(end.why ?? "").replace(SAID_AT_THE_TIME, "");
+  if (end.outcome === "dropped") {
+    const isOwners = reader === "person" && end.why === OWNER_WROTE;
+    return `Not carried out: ${what}. ${known} The reason is that ${isOwners ? YOU_WROTE : end.why}.`;
+  }
+  const said = toOneLine(end.why ?? "").replace(SAID_AT_THE_TIME, "");
+  const why = reader === "person" ? withoutRequest(said) : said;
   return `Failed: ${what}. ${known} ${why}`;
 }
 
-export function describeOutcome(finished: FinishedChoice): string {
-  const text = describeChoice(finished);
+export function describeOutcome(
+  finished: FinishedChoice,
+  reader: Chooser = "agent",
+): string {
+  const text = describeChoice(finished, reader);
   const { outcome, found } = finished.end;
   if (outcome !== "done") return text;
   return `${found.length ? "It is so now" : "Done"}: ${text}`;
 }
 
-export function describeEarlier(finished: FinishedChoice): string {
+export function describeEarlier(
+  finished: FinishedChoice,
+  reader: Chooser = "agent",
+): string {
   const { outcome, found } = finished.end;
-  const text = describeChoice(finished);
+  const text = describeChoice(finished, reader);
   if (outcome !== "done") return `Chosen by an earlier command: ${text}`;
   return found.length
     ? `Chosen by an earlier command, and so now: ${text}`
@@ -44,13 +60,14 @@ export function describeEarlier(finished: FinishedChoice): string {
 export function describeUnfinished(
   { choice }: StoredChoice,
   { made, unclear }: ChangeCount,
+  reader: Chooser = "agent",
 ): string {
   return [
-    `The choice to ${whatWasChosen(choice)} is saved and not finished.`,
+    `The choice to ${whatWasChosen(choice, reader)} is saved and not finished.`,
     ...(made ? [`Changes made for it so far: ${made}.`] : []),
     ...(unclear ? [`Changes that may have been made: ${unclear}.`] : []),
     ...(made + unclear ? [] : ["Nothing was changed for it yet."]),
-    "The next `resolve` or `sync` finishes it.",
+    `The next \`${reader === "agent" ? "resolve" : "review"}\` or \`sync\` finishes it.`,
   ].join(" ");
 }
 
@@ -91,7 +108,11 @@ function namePart(part: WrittenPart): string {
     : `the project ${about} in Things, ${names}`;
 }
 
-export function describeEffects({ choice, end }: FinishedChoice): string[] {
+export function describeEffects(
+  { choice, end }: FinishedChoice,
+  reader: Chooser = "agent",
+): string[] {
+  const why = toOneLine(end.why ?? "");
   const { passedOver, missing, text } = choice;
   const { cleared, written } = end;
   const [byUs, byAnyone] = [true, false].map((isOurs) =>
@@ -112,8 +133,10 @@ export function describeEffects({ choice, end }: FinishedChoice): string[] {
           `On the ignore list, so no project is created for ${ignored.length > 1 ? "them" : "it"}: ${listRecords(ignored)}.`,
         ]
       : []),
-    ...(isDone && end.why
-      ? [`Something else went wrong: ${toOneLine(end.why)}`]
+    ...(isDone && why
+      ? [
+          `Something else went wrong: ${reader === "person" ? withoutRequest(why) : why}`,
+        ]
       : []),
     ...(isDone && missing.length
       ? [
@@ -150,7 +173,7 @@ export function nameSubject({
   return record ? `record ${nameRecord(record)}` : "it";
 }
 
-function whatWasChosen(choice: Choice): string {
+function whatWasChosen(choice: Choice, reader: Chooser): string {
   const { resolution, record, proposal, before } = choice;
   const subject = nameSubject(choice);
   switch (resolution) {
@@ -169,10 +192,14 @@ function whatWasChosen(choice: Choice): string {
     case "text":
       return `replace the merged text of ${subject} on both sides`;
     case "retry":
-      return `try the failed change for ${subject} again`;
+      return choice.onlyProperty
+        ? `write the corrected ${choice.onlyProperty} of ${subject} to NocoDB`
+        : `try the failed change for ${subject} again`;
     case "ignore":
       return `put ${subject} on the ignore list`;
     case "defer":
-      return `leave ${subject} for the owner, with the question`;
+      return `leave ${subject} for ${reader === "agent" ? "the owner" : "you"}, with the question`;
+    case "none of them":
+      return `treat none of the projects as the one made for ${subject}`;
   }
 }

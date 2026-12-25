@@ -6,7 +6,7 @@ import { unusedAddress } from "../../dev/nocodb/test-nocodb.ts";
 import { withScratchDir } from "../../dev/scratch-dir.ts";
 import { Failure } from "../failure.ts";
 import { NocoDb } from "./nocodb.ts";
-import { RequestError } from "./request-error.ts";
+import { type Outcome, RequestError, withoutRequest } from "./request-error.ts";
 import { Table } from "./table.ts";
 import { Token } from "./token.ts";
 
@@ -473,4 +473,19 @@ test("a write with a field that the table lacks was not written", async () => {
 test("a write to an address where nothing listens was not written", async () => {
   const error = await errorFrom(await unusedAddress());
   expect(error.details.written).toBe("no");
+});
+
+test("a message can be shown without its request", () => {
+  const request = { method: "PATCH", url: "http://127.0.0.1:1/api/records" };
+  const shown = (outcome: Outcome) =>
+    withoutRequest(new RequestError(request, outcome).message);
+  expect(
+    shown({ problem: "NocoDB refused it", status: 400, written: "no" }),
+  ).toBe("NocoDB refused it (HTTP 400). This was not written.");
+  expect(
+    shown({ problem: "no answer within 30 seconds", written: "maybe" }),
+  ).toBe(
+    "NocoDB: no answer within 30 seconds. It may have been written all the same.",
+  );
+  expect(withoutRequest("The note has changed.")).toBe("The note has changed.");
 });

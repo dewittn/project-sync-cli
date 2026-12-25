@@ -3,7 +3,7 @@ import type { Chooser } from "../sync/choices.ts";
 import type { Decisions } from "../sync/decisions.ts";
 import { runSync } from "../sync/engine.ts";
 import type { SyncParts } from "../sync/pass.ts";
-import { readQueue } from "../sync/queue.ts";
+import { type Queue, readQueue } from "../sync/queue.ts";
 import type { SyncResult } from "../sync/result.ts";
 import type { Run, RunRecords, RunScope } from "../sync/run-records.ts";
 import { settleIssue } from "../sync/settle.ts";
@@ -19,6 +19,13 @@ type GivenChoice = GivenOptions & {
   isSecret: (text: string) => boolean;
 };
 
+type Listing<T> = {
+  by: Chooser;
+  readDecisions: () => Promise<Decisions>;
+  present: (result: SyncResult, queue: Queue) => Promise<T>;
+  presentUnread?: (result: SyncResult, error: unknown) => T;
+};
+
 export async function answerSync(
   parts: SyncParts,
   scope: RunScope,
@@ -28,27 +35,39 @@ export async function answerSync(
     show,
   }: { readDecisions: () => Promise<Decisions>; show: Show },
 ): Promise<SyncResult> {
-  const result = await runSync(parts, scope, run);
   const { records } = parts;
+  return syncAndList(parts, scope, run, {
+    by: "agent",
+    readDecisions,
+    present: async (result, queue) => {
+      show(replyToSync(result, queue, records));
+      const [first] = queue.open;
+      if (first) await records.ids.markShown(first.id, first.facts, run.stamp);
+      return result;
+    },
+  });
+}
+
+export async function syncAndList<T>(
+  parts: SyncParts,
+  scope: RunScope,
+  run: Run,
+  { by, readDecisions, present, presentUnread }: Listing<T>,
+): Promise<T> {
+  const result = await runSync(parts, scope, run);
   try {
     const decisions = await readDecisions();
-    const listing = await records.startChoice(scope);
-    const queue = await readQueue(
-      { ...parts, decisions },
-      "agent",
-      listing.stamp,
-    );
+    const listing = await parts.records.startChoice(scope);
+    const queue = await readQueue({ ...parts, decisions }, by, listing.stamp);
     await listing.finishChoice(queue.listing, queue.prepared.plan.report);
-    show(replyToSync(result, queue, records));
-    const [first] = queue.open;
-    if (first) await records.ids.markShown(first.id, first.facts, run.stamp);
+    return await present(result, queue);
   } catch (error) {
+    if (presentUnread) return presentUnread(result, error);
     const { message } = describeError(error);
     throw new Failure(
       `The sync is finished, but its reply could not be made. ${message.replace(/,? so nothing was changed\b/i, "")}`,
     );
   }
-  return result;
 }
 
 export function startAnswer(records: RunRecords): Promise<Run> {
@@ -79,6 +98,6 @@ export async function answerChoice(
   if (shown) await records.ids.markShown(shown.id, shown.facts, run.stamp);
 }
 
-function syncsStatus(records: RunRecords): boolean {
+export function syncsStatus(records: RunRecords): boolean {
   return records.lastRun()?.syncsStatus ?? true;
 }

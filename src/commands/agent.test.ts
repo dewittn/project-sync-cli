@@ -11,22 +11,17 @@ import {
 } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import {
+  leaveUnclearCreation,
+  refuseOneRecord,
+  withEveryIssueCli,
+} from "../../dev/cli/every-issue-cli.ts";
 import { type SyncCli, withSyncCli } from "../../dev/cli/sync-cli.ts";
 import type { Run } from "../../dev/cli/test-cli.ts";
 import { unusedAddress } from "../../dev/nocodb/test-nocodb.ts";
 import { commandsIn } from "../../dev/sync/agent-session.ts";
-import {
-  addNowhere,
-  NAMES,
-  PROJECTS,
-  RECORDS,
-} from "../../dev/sync/every-issue.ts";
-import { fillThings, SYNC_FIELDS } from "../../dev/sync/test-sync.ts";
-import { buildFakeThingsData } from "../../dev/things/fake-data.ts";
 import type { Reply } from "../agent/render-reply.ts";
 
-const FAILING_RECORD = 9;
-const UNCLEAR = { "Project Name": NAMES.unclear, Status: "Backlog" };
 const CHOICES: Record<string, [option: string, words: string]> = {
   ambiguous_match: ["--link", "The titles are the same; it's this one."],
   unmatched_project: ["--create", "Another boat, 'the small one'"],
@@ -44,61 +39,22 @@ type Shell = (command: string, env?: Record<string, string>) => Promise<Run>;
 async function withAgentCli(
   work: (cli: SyncCli, shell: Shell) => Promise<void>,
 ): Promise<void> {
-  await withSyncCli(
-    async (cli) => {
-      const bin = join(cli.dir, "bin");
-      await mkdir(bin);
-      const program = join(bin, "prjsync");
-      await writeFile(
-        program,
-        `#!/bin/sh\nexec ${cli.source.map((one) => `'${one}'`).join(" ")} "$@"\n`,
-      );
-      await chmod(program, 0o755);
-      const data = buildFakeThingsData();
-      fillThings(data, PROJECTS);
-      addNowhere(data);
-      await writeFile(cli.thingsFile, JSON.stringify(data));
-      cli.nocodb.gate = refuseOneRecord;
-      await work(cli, (command, env = {}) =>
-        cli.run(["-c", command], {
-          program: ["/bin/zsh", "-f"],
-          env: { PATH: `${bin}:${process.env.PATH}`, ...env },
-        }),
-      );
-    },
-    { records: [...RECORDS, UNCLEAR], fields: SYNC_FIELDS },
-  );
-}
-
-const refuseOneRecord: SyncCli["nocodb"]["gate"] = async (
-  stage,
-  { method, body },
-) => {
-  const isIt = JSON.stringify(body ?? "").includes(`"Id":${FAILING_RECORD}`);
-  if (stage === "before" && method === "PATCH" && isIt)
-    return Response.json({ msg: "refused" }, { status: 400 });
-};
-
-async function leaveUnclearCreation({
-  run,
-  thingsFile,
-}: SyncCli): Promise<void> {
-  const read = async () =>
-    JSON.parse(await readFile(thingsFile, "utf8")) as ReturnType<
-      typeof buildFakeThingsData
-    >;
-  const data = await read();
-  data.faults = { failsAfter: "CreateOrUpdateItems" };
-  await writeFile(thingsFile, JSON.stringify(data));
-  await run(["sync"]);
-  const after = await read();
-  delete after.faults;
-  const made = after.items.find(
-    ({ attributes }) => attributes.title === NAMES.unclear,
-  );
-  if (!made) throw new Error("No project was made.");
-  made.attributes.title = "Cross seven rivers";
-  await writeFile(thingsFile, JSON.stringify(after));
+  await withEveryIssueCli(async (cli) => {
+    const bin = join(cli.dir, "bin");
+    await mkdir(bin);
+    const program = join(bin, "prjsync");
+    await writeFile(
+      program,
+      `#!/bin/sh\nexec ${cli.source.map((one) => `'${one}'`).join(" ")} "$@"\n`,
+    );
+    await chmod(program, 0o755);
+    await work(cli, (command, env = {}) =>
+      cli.run(["-c", command], {
+        program: ["/bin/zsh", "-f"],
+        env: { PATH: `${bin}:${process.env.PATH}`, ...env },
+      }),
+    );
+  });
 }
 
 function choose(reply: string): { kind: string; command: string } {

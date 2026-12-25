@@ -76,6 +76,7 @@ export async function withSyncCli(
           Bun.spawn([...source, "sync", ...args], {
             env: { PATH: process.env.PATH, HOME: userHome },
             cwd: dir,
+            detached: true,
             stdin: "ignore",
             stdout: "ignore",
             stderr,

@@ -1,9 +1,17 @@
-import type { Candidate, RecordId, Resolution } from "../planning/plan.ts";
+import type {
+  Candidate,
+  ProjectRef,
+  RecordId,
+  RecordRef,
+} from "../planning/plan.ts";
 import { cleanText } from "../planning/texts.ts";
-import type { Choice, Chooser } from "./choices.ts";
+import type { Choice, ChoiceResolution, Chooser } from "./choices.ts";
+import type { Decisions } from "./decisions.ts";
 import { finishChoice, finishOpenChoices } from "./finish-choice.ts";
+import type { Facts } from "./issue-ids.ts";
 import { findMissing } from "./missing-facts.ts";
 import { readOwnerLines } from "./owner-lines.ts";
+import { drawIssue, type OwnerPick } from "./owner-pick.ts";
 import type { SyncParts } from "./pass.ts";
 import {
   passedOverBy,
@@ -16,7 +24,7 @@ import type { Run } from "./run-records.ts";
 import { findProject, readExpected } from "./tasks.ts";
 
 export type AskedChoice = {
-  resolution: Resolution;
+  resolution: ChoiceResolution;
   recordId: RecordId | null;
   reason: string | null;
   question: string | null;
@@ -45,9 +53,18 @@ export type Settled = {
   refusal: Refusal | null;
   shown: QueuedIssue | undefined;
   added: QueuedIssue[];
+  decisions: Decisions;
+};
+
+export type OwnerChoice = {
+  seen: Facts;
+  pick: OwnerPick | null;
+  ignoresRecord: boolean;
+  corrected: QueuedIssue | null;
 };
 
 type Request = {
+  owner?: OwnerChoice;
   issueId: string | null;
   by: Chooser;
   syncsStatus: boolean;
@@ -69,7 +86,15 @@ export async function settleIssue(
   } = await finishOpenChoices(parts, run);
   const queue = await readQueue(current, by, run.stamp, failures);
   const [first] = queue.open;
-  const base = { queue, finished, chosen: null, refusal: null, added: [] };
+  const { decisions } = current;
+  const base = {
+    queue,
+    finished,
+    chosen: null,
+    refusal: null,
+    added: [],
+    decisions,
+  };
   const resumed = finished.find(
     ({ choice }) =>
       choice.issueId === issueId &&
@@ -78,7 +103,7 @@ export async function settleIssue(
   );
   if (resumed) return { ...base, chosen: resumed, shown: first };
 
-  const issue = findIssue(queue, issueId, by);
+  const issue = await findShownIssue(queue, request);
   if (!issue) {
     const last =
       issueId === null ? undefined : records.choices.lastAbout(issueId);
@@ -94,15 +119,24 @@ export async function settleIssue(
     } as const;
     return { ...base, refusal, shown: first };
   }
-  const changed = findChanges(records.ids.shown(issue.id), issue.facts);
-  if (changed) return { ...base, refusal: changed, shown: issue };
+  const { owner } = request;
+  const seen = owner ? owner.seen : records.ids.shown(issue.id);
+  const changed = findChanges(seen, issue.facts);
+  if (changed && issue !== owner?.corrected)
+    return { ...base, refusal: changed, shown: issue };
   const checked = request.check(issue);
   if ("refusal" in checked) {
     const refusal = { kind: "not allowed", why: checked.refusal } as const;
     return { ...base, refusal, shown: issue };
   }
 
-  const choice = describeChoice(queue, issue, checked.asked, request, current);
+  const choice = describeChoice(
+    queue,
+    issue,
+    checked.asked,
+    request,
+    decisions,
+  );
   const stored = await records.choices.save(choice, run.stamp);
   const done = await finishChoice(current, stored, run, queue);
   const chosen = { ...stored, end: done.end };
@@ -117,7 +151,19 @@ export async function settleIssue(
     chosen,
     shown: next.open[0],
     added: next.open.filter(({ id }) => !known.has(id)),
+    decisions: done.parts.decisions,
   };
+}
+
+async function findShownIssue(
+  queue: Queue,
+  { issueId, by, owner }: Request,
+): Promise<QueuedIssue | undefined> {
+  const issue = findIssue(queue, issueId, by);
+  if (!owner) return issue;
+  return issue
+    ? drawIssue(queue, issue, owner.pick)
+    : (owner.corrected ?? undefined);
 }
 
 function findIssue(
@@ -139,16 +185,16 @@ function findChanges(
   return facts.length ? { kind: "changed", facts, isNew: false } : undefined;
 }
 
-function describeChoice(
-  { prepared }: Queue,
+export function describeChoice(
+  { prepared }: Pick<Queue, "prepared">,
   { id, issue, facts }: QueuedIssue,
   asked: AskedChoice,
-  { by, syncsStatus }: Request,
-  { decisions }: SyncParts,
+  { by, syncsStatus, owner }: Pick<Request, "by" | "syncsStatus" | "owner">,
+  decisions: Decisions,
 ): Choice {
   const { recordId, ...words } = asked;
   const { tools } = prepared;
-  const { project } = issue;
+  const project = findSubject(issue, owner);
   const candidate = issue.candidates.find(
     ({ record }) => String(record.id) === String(recordId),
   );
@@ -176,7 +222,8 @@ function describeChoice(
       projects: asked.resolution === "ignore" && project ? [project.id] : [],
       records: [...clears, ...passedOver]
         .map((one) => one.id)
-        .filter((one) => !ignored.has(String(one))),
+        .filter((one) => !ignored.has(String(one)))
+        .concat(owner?.ignoresRecord && record ? [record.id] : []),
     },
     proposal: issue.kind === "project_completed" ? issue.proposal : null,
     missing:
@@ -186,6 +233,36 @@ function describeChoice(
     facts,
     syncsStatus,
     ownerLines: readOwnerLines(decisions, { issue: about, project, record }),
+    ...(owner ? describeOwnerChoice(issue, asked, owner, record, ignored) : {}),
+  };
+}
+
+function findSubject(
+  issue: QueuedIssue["issue"],
+  owner?: OwnerChoice,
+): ProjectRef | null {
+  if (owner?.ignoresRecord) return null;
+  const { pick = null } = owner ?? {};
+  if (issue.kind !== "unclear_creation" || !pick || !("projectId" in pick))
+    return issue.project;
+  return issue.projects.find(({ id }) => id === pick.projectId) ?? null;
+}
+
+function describeOwnerChoice(
+  issue: QueuedIssue["issue"],
+  { resolution }: AskedChoice,
+  { pick }: OwnerChoice,
+  record: RecordRef | null,
+  ignored: Set<string>,
+): Pick<Choice, "isPicked" | "stopsIgnoring" | "onlyProperty"> {
+  const isLink = resolution === "link";
+  const isUnignored = isLink && ignored.has(String(record?.id));
+  return {
+    ...(isLink && pick && "recordId" in pick ? { isPicked: true } : {}),
+    ...(isUnignored ? { stopsIgnoring: true } : {}),
+    ...(resolution === "retry" && issue.kind === "invalid_value"
+      ? { onlyProperty: issue.property }
+      : {}),
   };
 }
 

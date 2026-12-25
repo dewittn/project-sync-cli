@@ -10,7 +10,7 @@ import { resolveMapping } from "../planning/mapping.ts";
 import type { Plan, RecordId } from "../planning/plan.ts";
 import type { FieldMappings } from "../settings/config.ts";
 import type { ThingsSource } from "../things/things.ts";
-import { carryOut, type TaskOutcome } from "./carry-out.ts";
+import { carryOut, type LogFailure, type TaskOutcome } from "./carry-out.ts";
 import type { Decisions } from "./decisions.ts";
 import type { EditDecisions } from "./decisions-edit.ts";
 import { RecordWriter } from "./record-writer.ts";
@@ -23,6 +23,7 @@ import {
 import {
   type Counts,
   failedWriteIssue,
+  type Names,
   type SyncResult,
   type WriteFailedIssue,
 } from "./result.ts";
@@ -45,6 +46,7 @@ export type SyncParts = {
   clock?: Clock;
   stopIfAsked?: () => void;
   editDecisions?: EditDecisions;
+  logFailure?: LogFailure;
   isSecret?: (text: string) => boolean;
 };
 
@@ -58,7 +60,10 @@ export type Prepared = {
   tools: TaskTools;
 };
 
-export type Carried = Pick<SyncResult, "counts" | "changes" | "alsoChanged"> & {
+export type Carried = Pick<
+  SyncResult,
+  "counts" | "names" | "changes" | "alsoChanged"
+> & {
   failures: WriteFailedIssue[];
 };
 
@@ -239,15 +244,17 @@ function findLinks({ projects }: Plan, scope: PassScope) {
 }
 
 export async function carryOutAll(
-  { things, table, fieldMappings, stopIfAsked = () => {} }: SyncParts,
+  parts: SyncParts,
   snapshot: Snapshot,
   { recovery, tasks }: Pick<Prepared, "recovery" | "tasks">,
   run: Run,
 ): Promise<Carried> {
+  const { things, table, fieldMappings, logFailure } = parts;
+  const { stopIfAsked = () => {} } = parts;
   await noteWhatWasFound(recovery, run);
   const fields = resolveMapping(table.shape, fieldMappings);
   const writer = new RecordWriter(table, fields, snapshot.records);
-  const tools = { things, writer, run, fields };
+  const tools = { things, writer, run, fields, logFailure };
   const carried = emptyCarried();
   const failures = new Map<string, WriteFailedIssue>();
   const failed = new Set<string>();
@@ -262,8 +269,8 @@ export async function carryOutAll(
       const outcome = wasStopped ? notTried(task) : await carryOut(task, tools);
       carried.changes.push(...outcome.changes);
       carried.alsoChanged.push(...outcome.alsoChanged);
-      if (!wasStopped)
-        carried.counts[outcome.problems.length ? "failed" : task.countsAs]++;
+      if (!wasStopped && outcome.problems.length) carried.counts.failed++;
+      else if (!wasStopped) count(carried, task);
       if (outcome.problems.length && task.countsAs === "finished")
         subjects.forEach((subject) => failed.add(subject));
       addFailure(failures, outcome);
@@ -324,10 +331,19 @@ function addFailure(
 export function describeAll(tasks: Task[]): Carried {
   const carried = emptyCarried();
   for (const task of tasks) {
-    carried.counts[task.countsAs]++;
+    count(carried, task);
     carried.changes.push(...task.steps.map((step) => describeStep(task, step)));
   }
   return carried;
+}
+
+function count(
+  { counts, names }: Carried,
+  { countsAs, project, record }: Task,
+): void {
+  counts[countsAs]++;
+  if (countsAs in names)
+    names[countsAs as keyof Names].push(project?.title ?? record?.title ?? "");
 }
 
 function emptyCarried(): Carried {
@@ -340,5 +356,11 @@ function emptyCarried(): Carried {
     finished: 0,
     failed: 0,
   };
-  return { counts, changes: [], alsoChanged: [], failures: [] };
+  const names: Names = {
+    linked: [],
+    recordsCreated: [],
+    projectsCreated: [],
+    finished: [],
+  };
+  return { counts, names, changes: [], alsoChanged: [], failures: [] };
 }

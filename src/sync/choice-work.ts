@@ -1,10 +1,13 @@
 import { planChosenPair } from "../planning/choice.ts";
-import type { RecordId } from "../planning/plan.ts";
-import { isSameText } from "../planning/texts.ts";
+import type { Property, RecordId } from "../planning/plan.ts";
+import { cleanText, isSameText } from "../planning/texts.ts";
 import type { Choice } from "./choices.ts";
 import { isSaved } from "./owner-lines.ts";
+import { findCandidate } from "./owner-pick.ts";
 import type { PassScope, Prepared, SyncParts } from "./pass.ts";
 import { carriersOf, type Situation } from "./queue.ts";
+import type { Recovery } from "./recovery.ts";
+import type { SyncIssue } from "./result.ts";
 import { findCreated, tasksToRetry } from "./retry.ts";
 import type { RunRecords } from "./run-records.ts";
 import {
@@ -19,18 +22,20 @@ import {
 import { isSameId, textOf } from "./values.ts";
 
 export type Work =
-  { obstacle: string } | { tasks: Task[]; isCarriedOut: boolean };
+  | { obstacle: string }
+  | { tasks: Task[]; isCarriedOut: boolean; settles?: string[] };
 
 const CHANGED = "the project or the record has changed since it was chosen";
 const IN_DOUBT =
   "an earlier creation in Things that involves it has no clear answer yet";
-const CLOSED = "the issue is no longer open";
+const CLOSED = "it is no longer open";
 const TEXT_CHANGED = "one of the two texts was edited since it was chosen";
 const HAS_RECORD =
   "the project has a record by now, and nothing shows that prjsync made it";
 const ALREADY_SO = "it is already so, and nothing shows that prjsync did it";
-const DOES_MORE =
-  "a sync would now change something else than what the issue names";
+const DOES_MORE = "a sync would now change something else than what was shown";
+const NOTHING_LEFT = "nothing is left to change for it";
+const SAVED_ELSEWHERE = ["keep", "ignore", "defer", "none of them"];
 
 export function findWork(
   parts: SyncParts,
@@ -40,12 +45,12 @@ export function findWork(
 ): Work {
   const work = planWork(parts, choice, situation, scope);
   const isByHand = "tasks" in work && work.isCarriedOut && !hasBegun;
-  const isSavedInFile = ["keep", "ignore", "defer"].includes(choice.resolution);
-  return isByHand && !isSavedInFile ? { obstacle: ALREADY_SO } : work;
+  if (!isByHand || SAVED_ELSEWHERE.includes(choice.resolution)) return work;
+  return { obstacle: choice.onlyProperty ? NOTHING_LEFT : ALREADY_SO };
 }
 
-function planWork(
-  parts: SyncParts,
+export function planWork(
+  parts: Pick<SyncParts, "records" | "decisions">,
   choice: Choice,
   situation: Situation,
   scope: PassScope,
@@ -62,9 +67,15 @@ function planWork(
     case "retry": {
       const tasks = tasksToRetry(parts.records, prepared, choice);
       if (!tasks) return { obstacle: DOES_MORE };
-      const isLeft = tasks.some(({ steps }) => steps.length);
-      return { tasks, isCarriedOut: !isLeft };
+      const { onlyProperty } = choice;
+      const asked = onlyProperty
+        ? tasks.map((task) => limitTo(onlyProperty, task))
+        : tasks;
+      const isLeft = asked.some(({ steps }) => steps.length);
+      return { tasks: asked, isCarriedOut: !isLeft };
     }
+    case "none of them":
+      return noneWork(choice, prepared);
     case "keep":
     case "ignore":
     case "defer": {
@@ -84,7 +95,7 @@ function pairWork(
   scope: PassScope,
   records: RunRecords,
 ): Work {
-  const { recovery, tools, plan, input, tasks: planned } = prepared;
+  const { tools, plan, input, tasks: planned } = prepared;
   const { resolution, project, record, clears } = choice;
   const chosen = resolution === "link" ? record!.id : null;
   const carriers = carriersOf(prepared, project!.id);
@@ -100,19 +111,17 @@ function pairWork(
   if (isLanded) return { tasks: planned, isCarriedOut: true };
 
   const issue = issues.find(({ key }) => key === choice.issue.key);
-  const isOffered =
-    chosen === null
-      ? issue !== undefined
-      : issue?.candidates.some(
-          (one) => one.canLink && isSameId(one.record.id, chosen),
-        );
-  if (!isOffered) return { obstacle: CHANGED };
+  if (!isStillOffered(choice, prepared, issue)) return { obstacle: CHANGED };
   const known = [chosen, ...clears.map((one) => one.record.id)];
   const isUnknown = (id: RecordId) => !known.some((one) => isSameId(one, id));
   if (carriers.some(isUnknown)) return { obstacle: CHANGED };
   if (!isUnchanged(choice, prepared, chosen)) return { obstacle: CHANGED };
   const pair = planChosenPair(input, project!.id, chosen);
   if (!pair) return { obstacle: CHANGED };
+  const recovery =
+    issue?.kind === "unclear_creation"
+      ? settledBy(choice, prepared.recovery)
+      : prepared.recovery;
   const isInDoubt =
     recovery.blockedProjects.has(project!.id) ||
     recovery.blockedRecords.has(String(chosen));
@@ -131,6 +140,63 @@ function pairWork(
     .filter((one) => carriers.some((id) => isSameId(id, one.record.id)))
     .map((one) => clearTask(choice, one.record, prepared));
   return { tasks: [...clearing, ...pairTasks], isCarriedOut: false };
+}
+
+function isStillOffered(
+  { resolution, project, record, isPicked }: Choice,
+  prepared: Prepared,
+  issue: SyncIssue | undefined,
+): boolean {
+  if (!issue) return false;
+  if (resolution === "create") return true;
+  if (issue.kind === "unclear_creation")
+    return issue.projects.some(({ id }) => id === project!.id);
+  const candidate = isPicked
+    ? findCandidate(prepared, project!, record!.id)
+    : issue.candidates.find((one) => isSameId(one.record.id, record!.id));
+  return candidate?.canLink ?? false;
+}
+
+function settledBy({ record }: Choice, recovery: Recovery): Recovery {
+  const identified = new Map(recovery.identified);
+  const unclear = findUnclear(recovery, record!.id);
+  if (unclear)
+    identified.set(String(record!.id), {
+      creation: unclear.creation,
+      isSuspect: true,
+    });
+  return {
+    ...recovery,
+    identified,
+    blockedProjects: new Set(),
+    blockedRecords: new Set(),
+  };
+}
+
+function findUnclear({ unclear }: Recovery, recordId: RecordId) {
+  return unclear.find(({ record }) => isSameId(record.id, recordId));
+}
+
+function noneWork({ record }: Choice, { recovery, tools }: Prepared): Work {
+  const row = findRecord(tools, record!.id);
+  if (!row || cleanText(textOf(row[tools.fields.id.title])))
+    return { obstacle: CHANGED };
+  const unclear = findUnclear(recovery, record!.id);
+  return {
+    tasks: [],
+    isCarriedOut: !unclear,
+    settles: unclear ? [unclear.creation.change.id] : [],
+  };
+}
+
+function limitTo(only: Property, task: Task): Task {
+  const steps = task.steps.flatMap((step): Step[] => {
+    if (step.kind === "create record") return [step];
+    if (step.kind !== "update record") return [];
+    const changes = step.changes.filter(({ property }) => property === only);
+    return changes.length ? [{ ...step, changes }] : [];
+  });
+  return { ...task, steps, texts: null, merge: null };
 }
 
 function clearTask(

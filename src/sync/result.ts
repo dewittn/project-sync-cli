@@ -59,6 +59,11 @@ export type Counts = {
   failed: number;
 };
 
+export type Names = Record<
+  "linked" | "recordsCreated" | "projectsCreated" | "finished",
+  string[]
+>;
+
 export type FinishedChoice = StoredChoice & { end: ChoiceEnd };
 export type AlsoChanged = { projectId: string; items: string[] };
 
@@ -71,6 +76,7 @@ export type SyncResult = {
   onlyProject: string | null;
   syncsStatus: boolean;
   counts: Counts;
+  names: Names;
   changes: Change[];
   issues: SyncIssue[];
   deferred: DeferredIssue[];

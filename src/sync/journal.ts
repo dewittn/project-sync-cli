@@ -2,7 +2,7 @@ import type { Written } from "../nocodb/request-error.ts";
 import type { RecordId } from "../planning/plan.ts";
 import type { Choice, ChoiceEntry, StoredChoice } from "./choices.ts";
 import type { JsonLines } from "./json-lines.ts";
-import type { Change, Values } from "./result.ts";
+import type { Change, SyncIssue, Values } from "./result.ts";
 import { isSameId } from "./values.ts";
 
 type Stamp = { runId: string; time: string };
@@ -116,6 +116,29 @@ export class Journal {
       else if (entry.runId === known.change.runId) known.written = "yes";
     }
     return [...changes.values()];
+  }
+
+  failedChanges({
+    project,
+    record,
+    why,
+  }: Pick<SyncIssue, "project" | "record" | "why">): ChangeEntry[] {
+    const changes = new Map<string, ChangeEntry>();
+    const failed: ChangeEntry[] = [];
+    for (const entry of this.#lines.entries) {
+      if (entry.event === "change" && entry.table === this.#table)
+        changes.set(entry.id, entry);
+      if (entry.event !== "result" || !entry.problem) continue;
+      const change = changes.get(entry.changeId);
+      const isAbout =
+        change &&
+        (project
+          ? change.projectId === project.id
+          : isSameId(change.recordId, record?.id));
+      if (isAbout && why.includes(entry.problem)) failed.push(change);
+    }
+    const lastRun = failed.at(-1)?.runId;
+    return failed.filter(({ runId }) => runId === lastRun);
   }
 
   countChangesFor(stored: StoredChoice): ChangeCount {

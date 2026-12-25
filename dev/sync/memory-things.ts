@@ -24,6 +24,7 @@ const SHORT_DELAYS_MS = [0, 1];
 export type MemoryThings = {
   readonly items: ThingsItem[];
   readonly writes: JsonObject[];
+  ignored: string | null;
   breakOn: (args: JsonObject) => string | undefined;
   project: (title: string) => ThingsItem | undefined;
   change: (args: JsonObject) => Promise<void>;
@@ -45,6 +46,7 @@ export function openMemoryThings(
       return data.items;
     },
     writes,
+    ignored: null,
     breakOn: () => undefined,
     project: (title) =>
       data.items.find(
@@ -64,7 +66,7 @@ export function openMemoryThings(
         if (name === "FindItems") return structuredClone(tools.findItems(args));
         await kill.pass("before a write to Things");
         writes.push(args);
-        const answer = await write(args);
+        const answer = await write(without(memory.ignored, args));
         await kill.pass("after a write to Things");
         const broken = memory.breakOn(args);
         if (broken) throw new ThingsError(broken);
@@ -81,6 +83,19 @@ export function openMemoryThings(
       throw error;
     }
   }
+}
+
+function without(ignored: string | null, args: JsonObject): JsonObject {
+  if (ignored === null) return args;
+  const items = args.items as { attributes: JsonObject }[];
+  return {
+    items: items.map((item) => {
+      const kept = Object.entries(item.attributes).filter(
+        ([name]) => name !== ignored,
+      );
+      return { ...item, attributes: Object.fromEntries(kept) };
+    }),
+  };
 }
 
 function toSource(caller: ToolCaller): ThingsSource {

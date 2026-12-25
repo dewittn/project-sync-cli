@@ -129,9 +129,7 @@ export class Matcher {
           ...this.#pairs.compare(project.title, title),
           holder,
           canLink:
-            !holder ||
-            (kind === "uuid_conflict" &&
-              !STATES_THAT_KEEP.includes(holder.state)),
+            !holder || (kind === "uuid_conflict" && !keepsItsRecord(holder)),
           clears: [],
         };
       })
@@ -140,6 +138,10 @@ export class Matcher {
       )
       .slice(0, MAX_CANDIDATES);
   }
+}
+
+export function keepsItsRecord({ state }: Holder): boolean {
+  return STATES_THAT_KEEP.includes(state);
 }
 
 function raise(

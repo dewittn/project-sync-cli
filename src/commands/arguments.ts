@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { WORDS } from "../review/wording.ts";
 import type { Mode } from "../session.ts";
 import type { GivenArguments, Options, OptionValues } from "./command.ts";
 
@@ -23,6 +24,7 @@ export function agentProblem(
   command: string,
   values: OptionValues,
 ): string | undefined {
+  if (command === "review") return WORDS.forPeople;
   if (!AGENT_COMMANDS.includes(command))
     return `Agent mode allows only these commands: ${AGENT_COMMANDS.join(", ")}. Nothing was changed.`;
   if (OWNER_OPTIONS.some((name) => values[name] !== undefined))

@@ -59,7 +59,7 @@ export const EMPTY_DECISIONS_FILE = `# Decisions for prjsync
 
 > prjsync reads this file at every sync. Write one item per line, as in
 > \`- <id> | <note>\`. The keys of issues and merges are in the output of
-> \`prjsync sync\` and \`prjsync status\`. A line that starts with \`>\`, like
+> \`prjsync sync --verbose\` and \`prjsync status\`. A line that starts with \`>\`, like
 > this one, is for people only. prjsync adds and removes lines of its own here,
 > and leaves every other line as it is.
 

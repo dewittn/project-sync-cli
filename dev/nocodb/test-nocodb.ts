@@ -46,12 +46,15 @@ export type TestNocoDb = {
   records: object[];
   seen: SeenRequest[];
   gate: Gate;
+  addOption: AddOption;
   close: () => Promise<void>;
 };
 
+type AddOption = (field: string, option: string) => Promise<void>;
 type Answer = (request: Request) => Promise<Response>;
 type Target = Pick<TestNocoDb, "token" | "tableId"> & {
   answer: Answer;
+  addOption: AddOption;
   close: () => Promise<void>;
 };
 type Recorder = Pick<TestNocoDb, "seen" | "gate">;
@@ -74,7 +77,7 @@ export async function openTestNocoDb(
       ? await openMirrorTable(records, fields)
       : openFakeTable(records, fields);
   const watched: Recorder = { seen: [], gate: async () => {} };
-  const { token, tableId, answer } = target;
+  const { token, tableId, answer, addOption } = target;
   const name = `table${++opened}`;
   answers.set(name, (request) => record(request, answer, watched));
   sharedServer ??= startSharedServer();
@@ -82,6 +85,7 @@ export async function openTestNocoDb(
     token,
     tableId,
     records,
+    addOption,
     address: `http://127.0.0.1:${sharedServer.port}/${name}`,
     async close() {
       answers.delete(name);
@@ -118,7 +122,8 @@ export async function unusedAddress(): Promise<string> {
   return address;
 }
 
-function openFakeTable(records: object[], fields: FieldDefinition[]): Target {
+function openFakeTable(records: object[], given: FieldDefinition[]): Target {
+  const fields = structuredClone(given);
   return {
     token: FAKE_TOKEN,
     tableId: FAKE_TABLE_ID,
@@ -128,6 +133,10 @@ function openFakeTable(records: object[], fields: FieldDefinition[]): Target {
       fields,
       records,
     }),
+    addOption: async (name, option) =>
+      void fields
+        .find(({ title }) => title === name)!
+        .options!.push({ title: option }),
     close: async () => {},
   };
 }
@@ -150,6 +159,7 @@ async function openMirrorTable(
     token,
     tableId,
     answer: (request) => forward(request, address),
+    addOption: (field, option) => mirror.addOption(tableId, field, option),
     close: () => mirror.deleteTable(tableId),
   };
 }

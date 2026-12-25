@@ -40,7 +40,7 @@ export function hasOwnerWritten(decisions: Decisions, choice: Choice): boolean {
     (now.isProjectIgnored &&
       !before.isProjectIgnored &&
       resolution !== "ignore") ||
-    (now.isRecordIgnored && !before.isRecordIgnored)
+    (now.isRecordIgnored && !before.isRecordIgnored && !ignoresRecord(choice))
   );
 }
 
@@ -48,14 +48,23 @@ export function isSaved(decisions: Decisions, choice: Choice): boolean {
   const now = readOwnerLines(decisions, choice);
   if (choice.resolution === "defer")
     return now.question === toNote(choice.question!);
-  return choice.resolution === "keep" ? now.isReviewed : now.isProjectIgnored;
+  if (choice.resolution === "keep") return now.isReviewed;
+  return ignoresRecord(choice) ? now.isRecordIgnored : now.isProjectIgnored;
+}
+
+export function ignoresRecord({
+  resolution,
+  project,
+}: Pick<Choice, "resolution" | "project">): boolean {
+  return resolution === "ignore" && !project;
 }
 
 export function finalLines(
   choice: Choice,
   cleared: RecordRef[],
 ): DecisionsEdit {
-  const { issue, resolution, project, question, passedOver, by } = choice;
+  const { issue, resolution, project, record, question } = choice;
+  const { passedOver, by, stopsIgnoring } = choice;
   const { key } = issue;
   const title = project?.title ?? "";
   const lines = ignoreRecords(choice, [...cleared, ...passedOver]);
@@ -72,9 +81,16 @@ export function finalLines(
     });
   if (resolution === "ignore")
     lines.add.push({
-      section: "ignored projects",
-      id: project!.id,
-      note: `${title}, ignored by the ${by}`,
+      ...(project
+        ? { section: "ignored projects", id: project.id }
+        : { section: "ignored records", id: String(record!.id) }),
+      note: `${project ? title : record!.title}, ignored by the ${by}`,
+    });
+  if (stopsIgnoring)
+    lines.remove.push({
+      section: "ignored records",
+      id: String(record!.id),
+      note: "",
     });
   return lines;
 }

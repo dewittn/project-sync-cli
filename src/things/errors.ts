@@ -44,12 +44,14 @@ export class WriteFailure extends Failure {
   readonly title: string;
   readonly written: Written;
   readonly id: string | undefined;
+  readonly withoutReason: string;
 
   constructor({ what, title, reason, written, id }: WriteFailureOptions) {
     super(
       `${what} "${title}" in Things failed: ${withFullStop(reason)} ${WRITTEN_TEXT[written]}`,
     );
     this.title = title;
+    this.withoutReason = `${what} "${title}" in Things failed. ${WRITTEN_TEXT[written]}`;
     this.written = written;
     this.id = id;
   }

@@ -6,7 +6,11 @@ import type { WriteResult } from "../things/project-writer.ts";
 import type { ThingsSource } from "../things/things.ts";
 import type { JournaledWrite } from "./journal.ts";
 import { RecordsError } from "./json-lines.ts";
-import type { RecordWriter, WriteOutcome } from "./record-writer.ts";
+import type {
+  FailedWrite,
+  RecordWriter,
+  WriteOutcome,
+} from "./record-writer.ts";
 import type { AlsoChanged, Change } from "./result.ts";
 import type { Run } from "./run-records.ts";
 import { describeStep, type Step, type Task } from "./tasks.ts";
@@ -16,7 +20,10 @@ export type CarryOutTools = {
   writer: RecordWriter;
   run: Run;
   fields: MappedFields;
+  logFailure?: LogFailure;
 };
+
+export type LogFailure = (failure: FailedWrite) => Promise<void>;
 
 export type TaskOutcome = Pick<Task, "project" | "record"> & {
   changes: Change[];
@@ -52,13 +59,13 @@ export async function carryOut(
 
   for (const [index, step] of original.steps.entries()) {
     const write = journal.prepare(describeStep(progress.task, step), run.stamp);
-    const { written, problem, id, alsoChanged, held } = await perform(
-      step,
-      progress,
-      write,
-      tools,
-    ).catch((error: unknown) => afterMistake(error, write));
+    const performed = await perform(step, progress, write, tools).catch(
+      (error: unknown) => afterMistake(error, write),
+    );
+    const { written, problem, id, alsoChanged, held } = performed;
     await write.end(written, problem);
+    if (problem !== null)
+      await tools.logFailure?.(describeFailure(problem, performed, write));
     if (written !== "no") isAnythingWritten = true;
     if (write.sent && written !== "no") outcome.changes.push(write.sent);
     noteNewItem(step, progress, id, write);
@@ -102,6 +109,18 @@ export async function carryOut(
       if (id) await journal.settle(id, run.stamp);
   }
   return outcome;
+}
+
+function describeFailure(
+  problem: string,
+  { written, failure }: StepOutcome,
+  { sent }: JournaledWrite,
+): FailedWrite {
+  const { message, details } = failure ?? {};
+  const known = { ...details, written, ...(sent ? { change: sent.id } : {}) };
+  if (message === undefined) return { message: problem, details: known };
+  const where = sent ? " The reason is in journal.jsonl." : "";
+  return { message: message + where, details: known };
 }
 
 function sideWritten(step: Step): (keyof Texts)[] {
@@ -220,6 +239,7 @@ function toOutcome(result: WriteResult): StepOutcome {
     const { id, alsoChanged, notes: held } = result;
     return { written: "yes", problem: null, id, alsoChanged, held };
   }
-  const { written, message, id } = result.failure;
-  return { written, problem: message, id, held: result.notes };
+  const { written, message, id, withoutReason, details } = result.failure;
+  const failure = { message: withoutReason, details };
+  return { written, problem: message, id, held: result.notes, failure };
 }

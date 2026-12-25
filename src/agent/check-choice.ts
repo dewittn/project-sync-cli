@@ -50,7 +50,7 @@ export function checkChoice(
     };
     const link = wordsOf("link")?.trim();
     const texts = ["link", "text", "defer", "reason"].map(wordsOf);
-    if (texts.some((text) => text !== undefined && holds(text, isSecret)))
+    if (texts.some((text) => text !== undefined && holdsSecret(text, isSecret)))
       return refuse("The words you gave hold a part of the NocoDB token.");
 
     const offered = offerCommands(id, issue).filter(
@@ -112,7 +112,10 @@ function listed(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [value];
 }
 
-function holds(text: string, isSecret: (text: string) => boolean): boolean {
+export function holdsSecret(
+  text: string,
+  isSecret: (text: string) => boolean,
+): boolean {
   return [text, toOneLine(text), text.replace(/[\s\p{Cc}]/gu, "")].some(
     isSecret,
   );

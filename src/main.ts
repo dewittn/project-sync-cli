@@ -6,6 +6,7 @@ import { configCommand } from "./commands/config.ts";
 import { mapCommand } from "./commands/map.ts";
 import { reportCommand } from "./commands/report.ts";
 import { resolveCommand } from "./commands/resolve.ts";
+import { reviewCommand } from "./commands/review.ts";
 import { statusCommand } from "./commands/status.ts";
 import { syncCommand } from "./commands/sync.ts";
 import { testCommand } from "./commands/test.ts";
@@ -20,6 +21,7 @@ const COMMANDS: Record<string, Command> = {
   map: mapCommand,
   report: reportCommand,
   resolve: resolveCommand,
+  review: reviewCommand,
   status: statusCommand,
   sync: syncCommand,
   test: testCommand,

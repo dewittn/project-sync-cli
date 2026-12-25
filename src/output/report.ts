@@ -41,6 +41,10 @@ export class Report {
     await this.#log("warning", text, {});
   }
 
+  async logError(text: string, details: object): Promise<void> {
+    await this.#log("error", text, details);
+  }
+
   async fail(error: unknown): Promise<void> {
     const { message, details } = describeError(error);
     this.notice(this.#describe(message));

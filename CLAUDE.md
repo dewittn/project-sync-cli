@@ -25,6 +25,7 @@ container, token or export file.
 | `bun run test`          | Only the tests                                                        |
 | `bun run test:mirror`   | The client's and the sync's tests on the local NocoDB (`dev/README.md`) |
 | `bun run test:rebuild`  | The rebuild's tests. Rebuilds the local NocoDB twice, in 80 seconds   |
+| `bun run try:review`    | A review on made-up data, for a person at a terminal                  |
 | `bun run fmt`           | Formats `src/`, `dev/` and `lint/`                                    |
 | `bun run start test`    | Runs `prjsync test` from source. Any command and options can follow   |
 | `bun run build`         | Makes `dist/prjsync`, which uses test data only                       |
@@ -45,7 +46,10 @@ does not open Things, so not `test`.
 - `src/nocodb/nocodb.ts` is the only place that uses the network. It refuses
   other hosts.
 - `src/things/server.ts` is the only place that starts a program. It starts the
-  fake server unless this is a release build.
+  fake server unless this is a release build. The server has a process group of
+  its own, because Ctrl-C and a closed window go to a whole group and would end
+  it in the middle of a change. It ends when prjsync does, because its input is
+  closed then.
 - The linter allows only the members of `process` and `import.meta` on its list.
   Others start programs or load code. Only `src/home/` may also use `process.on`,
   `off`, `exit`, and `kill` with the signal 0, for the lock of a run.
@@ -156,8 +160,12 @@ matching. These rules keep it safe to kill and to repeat:
 - The run remembers the note and the Goal of a pair apart, each as it was read
   back. If that isn't known, the pair keeps its older memory. Never remember a
   text that was only sent: the next run would copy a damaged text back.
-- Ctrl-C lets the project in progress finish. Whatever stops a run, the message
-  says how many changes were made.
+- Ctrl-C lets the project in progress finish, and a second one ends the program.
+  Whatever stops a run, the message says how many changes were made.
+- Every failed write is in `prjsync.log`, for `sync`, `resolve` and `review`. It
+  goes there in `carry-out.ts`: the request, the status and `written`, never what
+  the server said. A title with a part of the token is left out. For Things the log names the change in the journal, which has
+  the reason.
 - `sync.lock` is locked by macOS while a run lives, so a killed run frees it.
 - A record that can't be written (full disk) stops the whole run.
 
@@ -241,11 +249,50 @@ After a change here, `killed-choice.test.ts` and `any-commands.test.ts` matter
 most. The first stops every kind of choice at every point. The second sends
 invented commands and checks that only what an issue named can change.
 
+## A review
+
+`prjsync review` is the owner's way into the open issues, and `sync` offers it
+once, after its work. `src/review/review.ts` is the session without a terminal:
+it holds the queue as it was last read and gives each answer to `settleIssue`,
+the code of `resolve`. It writes nothing itself. `walk.ts` asks the questions
+against a `Screen`, and `src/prompts/terminal.ts` is the real one.
+
+- The lock is taken for one answer at a time, never while a question is on
+  screen. `settleIssue` compares the facts of the item as it was drawn with what
+  is there now. When they differ, nothing is done and the item is shown again.
+- What the owner may do and the agent may not is in `OwnerChoice`: a record that
+  wasn't offered, the project of an uncertain creation, `none of them`, ignoring
+  a record. `src/sync/owner-pick.ts` checks a searched record by the planner's
+  rule: a project that is open or repeats keeps its record.
+- All wording is in `src/review/wording.ts`, except the outcome of an answer,
+  which only `src/agent/describe-choice.ts` words. "Issue", "candidate" and
+  "resolve" never appear on screen. A test checks that.
+- The terminal is in raw mode for the whole review. An answer in progress is
+  finished first, however many signals come: the shell and the terminal each
+  send one when a window is closed. After SIGKILL the terminal stays raw until
+  the shell resets it.
+- Only a key that is pressed answers. A Return counts when it arrives alone, or
+  in one piece with nothing but a number of the list, as over a slow connection.
+  Every other piece with a line break is a paste. Keys that came before the line
+  with `>` was drawn are dropped.
+- After an answer, `changedBy` in `review.ts` takes what was changed from the
+  journal, and the screen names what no question listed before.
+- A text that a link has just merged is the next item. Other merges come last.
+- On screen a failed request is told without its method and address, by
+  `withoutRequest`. The journal, the log and the agent's reply keep them.
+- The summary of a plain `sync` gives one line of at most 80 columns to each
+  project that needs a look, last before the question, so a long list never
+  pushes the question off the screen.
+- Text from the data goes through `toSafeText`, so it can't move the cursor.
+- After a change to `src/review/` or `src/sync/settle.ts`, `killed-review.test.ts`
+  matters most: it stops every kind of answer at every write and every record.
+
 ## Layout
 
 - `src/main.ts`: reads the arguments and starts a command
 - `src/session.ts`: what every command goes through to get settings and the table
-- `src/commands/`: `config`, `map`, `report`, `resolve`, `status`, `sync`, `test`
+- `src/commands/`: `config`, `map`, `report`, `resolve`, `review`, `status`,
+  `sync`, `test`
 - `src/sync/`: carries the plan out, and keeps the records of every run
 - `src/settings/`: the config file, and flag, variable, file, default in that order
 - `src/nocodb/`: the client
@@ -255,7 +302,8 @@ invented commands and checks that only what an issue named can change.
   the check of a choice, the report, and the rules in `rules.md`, which the owner
   edits
 - `src/output/`: result, progress, warnings, errors and `prjsync.log`
-- `src/prompts/`: questions in the terminal
+- `src/review/`: the owner's walk through what is open, its search and its wording
+- `src/prompts/`: questions in the terminal, for `config`, `map` and the review
 - `dev/`: the local NocoDB, the fake NocoDB, the fake Things server, the
   scenarios and the model test. See `dev/README.md`.
 

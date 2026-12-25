@@ -10,6 +10,14 @@ const ADMIN_EMAIL = "mirror@prjsync.invalid";
 const NAME = "prjsync local mirror";
 
 type Created = { id: string; token: string; fk_workspace_id: string };
+type TableAnswer = {
+  columns: {
+    id: string;
+    title: string;
+    uidt: string;
+    colOptions: { options: object[] };
+  }[];
+};
 type RecordPage = { list: MirrorRecord[]; pageInfo: { isLastPage: boolean } };
 
 export type LocalAccess = {
@@ -88,6 +96,22 @@ export class LocalNocoDb {
 
   getTable(tableId: string): Promise<unknown> {
     return this.#call("GET", `/api/v2/meta/tables/${tableId}`);
+  }
+
+  async addOption(
+    tableId: string,
+    field: string,
+    option: string,
+  ): Promise<void> {
+    const { columns } = (await this.getTable(tableId)) as TableAnswer;
+    const { id, uidt, colOptions } = columns.find(
+      ({ title }) => title === field,
+    )!;
+    await this.#call("PATCH", `/api/v2/meta/columns/${id}`, {
+      title: field,
+      uidt,
+      colOptions: { options: [...colOptions.options, { title: option }] },
+    });
   }
 
   async listTableNames(): Promise<string[]> {

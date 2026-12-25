@@ -2,33 +2,98 @@ import {
   type Change,
   type DeferredIssue,
   describeCounts,
+  type Names,
   type SyncIssue,
   type SyncResult,
 } from "../sync/result.ts";
 import type { GoneProjectEntry, PlanReport } from "../planning/plan.ts";
+import { describeAttention, describeWaiting } from "../review/wording.ts";
 import { pairOf } from "../sync/merges.ts";
 import type { LastRun } from "../sync/run-records.ts";
 import { isMerge } from "../sync/tasks.ts";
 
-const MAX_SHOWN = 100;
+type Waiting = Pick<SyncResult, "issues" | "deferred">;
 
-export function renderSync(result: SyncResult, isVerbose = false): string {
-  const { isDryRun, counts, changes, issues, deferred } = result;
-  const { alsoChanged, report, unknownDecisions } = result;
-  const lines = [
-    `${isDryRun ? "Dry run, nothing was changed" : "Sync finished"}. Projects: ${describeCounts(counts)}`,
+const MAX_SHOWN = 100;
+const NAMES_ELSEWHERE = "--verbose names them";
+const NAMED: [keyof Names, string][] = [
+  ["linked", "Linked to a record"],
+  ["recordsCreated", "Added to NocoDB"],
+  ["projectsCreated", "Added to Things"],
+  ["finished", "Finished from an earlier sync"],
+];
+
+export function renderDryRun(result: SyncResult, isVerbose = false): string {
+  const { counts, changes, issues, deferred, report } = result;
+  return [
+    `Dry run, nothing was changed. Projects: ${describeCounts(counts)}`,
+    ...renderAttention(report, isVerbose),
+    ...renderUnknown(result),
+    ...renderChanges(changes),
+    ...renderIssues(issues, deferred),
+  ].join("\n");
+}
+
+export function renderSync(
+  result: SyncResult,
+  waiting: Waiting,
+  isVerbose = false,
+): string {
+  const { counts, names, report } = result;
+  return [
+    `Sync finished. Projects: ${describeCounts(counts)}`,
+    ...renderNames(names),
+    ...renderUnknown(result),
+    ...renderAlsoChanged(result, isVerbose),
+    ...(isVerbose
+      ? renderAttention(report, true)
+      : [...renderHeldBack(report), ...describeAttention(report)]),
+    ...renderWaiting(waiting, isVerbose),
+  ].join("\n");
+}
+
+function renderWaiting(
+  { issues, deferred }: Waiting,
+  isVerbose: boolean,
+): string[] {
+  const [first, second] = describeWaiting(issues.length, deferred.length);
+  if (!isVerbose) return second ? [first!, second] : [first!];
+  return [
+    first!,
+    ...issues.flatMap(renderIssue),
+    ...(second ? [second] : []),
+    ...deferred.flatMap(renderDeferred),
   ];
-  lines.push(...renderAttention(report, isVerbose));
-  if (unknownDecisions.length)
-    lines.push(
-      `In the decisions file, but not found: ${oneLine(unknownDecisions.join(", "))}`,
-    );
-  for (const { projectId, items } of alsoChanged)
-    lines.push(
+}
+
+function renderNames(names: Names): string[] {
+  return NAMED.flatMap(([key, label]) =>
+    names[key].length
+      ? [`${label}:`, ...names[key].map((title) => `  ${oneLine(title)}`)]
+      : [],
+  );
+}
+
+function renderUnknown({ unknownDecisions }: SyncResult): string[] {
+  if (!unknownDecisions.length) return [];
+  return [
+    `In the decisions file, but not found: ${oneLine(unknownDecisions.join(", "))}`,
+  ];
+}
+
+function renderAlsoChanged(
+  { alsoChanged }: SyncResult,
+  isNamed: boolean,
+): string[] {
+  if (!alsoChanged.length) return [];
+  if (!isNamed)
+    return [
+      `Projects with which Things changed other items: ${alsoChanged.length} (${NAMES_ELSEWHERE})`,
+    ];
+  return alsoChanged.map(
+    ({ projectId, items }) =>
       `Things changed other items together with ${projectId}: ${oneLine(items.join(", "))}`,
-    );
-  if (isDryRun) lines.push(...renderChanges(changes));
-  return [...lines, ...renderIssues(issues, deferred)].join("\n");
+  );
 }
 
 function renderAttention(
@@ -70,6 +135,14 @@ function renderAttention(
       ]),
       isVerbose,
     ),
+    ...renderLimit(heldBack),
+  ];
+}
+
+function renderHeldBack({ heldBack }: PlanReport): string[] {
+  if (!heldBack.length) return [];
+  return [
+    `Records not added to Things: ${heldBack.length} (${NAMES_ELSEWHERE})`,
     ...renderLimit(heldBack),
   ];
 }
@@ -176,11 +249,12 @@ function renderIssues(
     `Open issues: ${issues.length}`,
     ...issues.flatMap(renderIssue),
     ...(deferred.length ? [`Deferred issues: ${deferred.length}`] : []),
-    ...deferred.flatMap(({ issue, question }) => [
-      ...renderIssue(issue),
-      `    Question: ${oneLine(question)}`,
-    ]),
+    ...deferred.flatMap(renderDeferred),
   ];
+}
+
+function renderDeferred({ issue, question }: DeferredIssue): string[] {
+  return [...renderIssue(issue), `    Question: ${oneLine(question)}`];
 }
 
 function renderIssue(issue: SyncIssue): string[] {

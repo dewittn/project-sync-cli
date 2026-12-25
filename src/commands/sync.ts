@@ -1,24 +1,39 @@
 import { describeChoice, describeEffects } from "../agent/describe-choice.ts";
-import { answerSync } from "../agent/answer.ts";
+import { answerSync, syncAndList } from "../agent/answer.ts";
 import { replyToDryRun } from "../agent/replies.ts";
-import { Failure } from "../failure.ts";
+import { describeError, Failure } from "../failure.ts";
+import { withoutRequest } from "../nocodb/request-error.ts";
+import { Terminal } from "../prompts/terminal.ts";
+import { NOW_OR_LATER, WORDS } from "../review/wording.ts";
 import type { Session } from "../session.ts";
 import { filled, type Settings } from "../settings/settings.ts";
 import { parseDecisions } from "../sync/decisions.ts";
-import { planSync, runSync } from "../sync/engine.ts";
+import { planSync } from "../sync/engine.ts";
 import type { SyncResult } from "../sync/result.ts";
-import type { RunScope } from "../sync/run-records.ts";
+import type { Listing, RunScope } from "../sync/run-records.ts";
 import type { Command, OptionValues } from "./command.ts";
-import { openRecords, runLocked, withBothSides } from "./locked-run.ts";
-import { renderSync } from "./render-sync.ts";
+import {
+  type LockedTools,
+  openRecords,
+  runLocked,
+  withBothSides,
+  withoutClaim,
+} from "./locked-run.ts";
+import { renderDryRun, renderSync } from "./render-sync.ts";
+import { review, withTerminal } from "./review.ts";
 import { sendReply } from "./send-reply.ts";
 
 const HELP = `Usage: prjsync sync [options]
 
 Brings the projects in Things and the records in NocoDB together, without
-asking anything. Prints a summary and the issues that are left for you.
-With --verbose it also names the records that were not added to Things, and
-repeating projects with an active record.
+asking anything. Prints a summary with the names of the projects that were
+linked or added, and of those that need a look: still open although the record
+is closed, gone although the record is active, or with a note and a Goal that
+differ. When something is left for you, it asks at the end whether to go through
+it now. In a script nothing is asked. See \`prjsync review\`.
+
+With --verbose it also names the records that were not added to Things, and what
+is left for you, with its key.
 
   --dry-run          Show what a sync would do, and change nothing
   --uuid <uuid>      Sync only the project with this UUID
@@ -44,28 +59,103 @@ export const syncCommand: Command = {
     const settings = await session.loadSettings();
     const scope = readScope(values, settings);
     const isVerbose = values.verbose === true;
-    const result = values["dry-run"]
-      ? await planOnly(session, settings, scope)
-      : await runLocked(session, settings, {
-          start: (records) => records.startRun(scope),
-          work: (parts, run, tools) =>
-            session.mode.isAgent
-              ? answerSync(parts, scope, run, {
-                  ...tools,
-                  show: (reply) => sendReply(session, settings, reply),
-                })
-              : runSync(parts, scope, run),
-        });
-    if (!session.mode.isAgent)
-      session.report.result(
-        [renderSync(result, isVerbose), ...renderFinished(result)].join("\n"),
-      );
-    for (const { projectId, items } of result.alsoChanged)
-      await session.report.logWarning(
-        `Things changed other items together with the project ${projectId}: ${items.join(", ")}.`,
-      );
+    if (values["dry-run"]) return planOnly(session, settings, scope, isVerbose);
+    if (session.mode.isAgent) return syncForAgent(session, settings, scope);
+    const isAnythingOpen = await syncForPerson(
+      session,
+      settings,
+      scope,
+      isVerbose,
+    );
+    if (isAnythingOpen) await offerReview(session, settings);
   },
 };
+
+type Synced = { result: SyncResult; listing: Listing; unread?: unknown };
+type Tools = Pick<LockedTools, "isStopAsked">;
+
+async function syncForAgent(
+  session: Session,
+  settings: Settings,
+  scope: RunScope,
+): Promise<void> {
+  const result = await runLocked(session, settings, {
+    start: (records) => records.startRun(scope),
+    work: (parts, run, tools) =>
+      answerSync(parts, scope, run, {
+        ...tools,
+        show: (reply) => sendReply(session, settings, reply),
+      }),
+  });
+  await logAlsoChanged(session, result);
+}
+
+async function syncForPerson(
+  session: Session,
+  settings: Settings,
+  scope: RunScope,
+  isVerbose: boolean,
+): Promise<boolean> {
+  const synced = await runLocked<Synced & Tools>(session, settings, {
+    start: (records) => records.startRun(scope),
+    work: async (parts, run, { isStopAsked, ...tools }) => ({
+      isStopAsked,
+      ...(await syncAndList<Synced>(parts, scope, run, {
+        ...tools,
+        by: "person",
+        present: (done, queue) =>
+          Promise.resolve({ result: done, listing: queue.listing }),
+        presentUnread: (done, error) => ({
+          result: done,
+          listing: done,
+          unread: error,
+        }),
+      })),
+    }),
+  });
+  const { result, listing, unread, isStopAsked } = synced;
+  session.report.result(
+    [...renderFinished(result), renderSync(result, listing, isVerbose)].join(
+      "\n",
+    ),
+  );
+  await logAlsoChanged(session, result);
+  if (unread !== undefined) {
+    const { message, details } = describeError(unread);
+    await session.report.warn(
+      `${WORDS.listNotRead} ${withoutRequest(withoutClaim(message))}`,
+      details,
+    );
+    session.report.result(WORDS.runReview);
+    return false;
+  }
+  const isAnythingOpen = listing.issues.length + listing.deferred.length > 0;
+  if (!isAnythingOpen || !isStopAsked()) return isAnythingOpen;
+  session.report.result(WORDS.runReview);
+  return false;
+}
+
+async function offerReview(
+  session: Session,
+  settings: Settings,
+): Promise<void> {
+  if (!Terminal.isThere()) return session.report.result(WORDS.runReview);
+  await withTerminal(settings, async (screen) => {
+    const picked = await screen.pick(`\n${WORDS.reviewNow}`, NOW_OR_LATER, 0);
+    if (picked === 0) await review(session, settings, screen);
+    else screen.say(WORDS.runReview);
+  });
+}
+
+async function logAlsoChanged(
+  { report }: Session,
+  { alsoChanged }: SyncResult,
+): Promise<void> {
+  for (const { projectId, items } of alsoChanged)
+    await report.logWarning(
+      `Things changed other items together with the project ${projectId}: ${items.join(", ")}.`,
+    );
+}
 
 function readScope(
   { uuid, "no-status-sync": leavesStatus }: OptionValues,
@@ -81,7 +171,8 @@ async function planOnly(
   session: Session,
   settings: Settings,
   scope: RunScope,
-): Promise<SyncResult> {
+  isVerbose: boolean,
+): Promise<void> {
   const { file, text } = await session.readDecisions(settings);
   const decisions = parseDecisions(text, file);
   const records = await openRecords(session, settings);
@@ -92,13 +183,13 @@ async function planOnly(
     (parts) => planSync(parts, scope),
   );
   if (session.mode.isAgent)
-    sendReply(session, settings, replyToDryRun(result, records));
-  return result;
+    return sendReply(session, settings, replyToDryRun(result, records));
+  session.report.result(renderDryRun(result, isVerbose));
 }
 
 function renderFinished({ finishedChoices }: SyncResult): string[] {
   return finishedChoices.flatMap((one) => [
-    `Finished from an earlier command: ${describeChoice(one)}`,
-    ...describeEffects(one),
+    `Finished from an earlier command: ${describeChoice(one, "person")}`,
+    ...describeEffects(one, "person"),
   ]);
 }
