@@ -87,7 +87,7 @@ test("every scenario on the shared list ends as expected on both sides, and a se
     expect(again.changes).toEqual([]);
     expect(await describeWorld(world)).toEqual(before);
   });
-}, 60_000);
+}, 300_000);
 
 test("a run is killed after its first write: the next one makes no duplicates, and the journal puts everything back", async () => {
   const world = await openWorldWithEveryChange();
@@ -111,4 +111,4 @@ test("a run is killed after its first write: the next one makes no duplicates, a
     await world.nocodb.close();
     await complete.nocodb.close();
   }
-}, 60_000);
+}, 300_000);

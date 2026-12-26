@@ -78,7 +78,7 @@ for (let part = 0; part < PARTS; part++)
         });
       }
     },
-    60_000,
+    300_000,
   );
 
 test("Killed around the write of an end, then the owner moves the card: the next sync does not close it, and asks unless it knows", async () => {
@@ -109,7 +109,7 @@ test("Killed around the write of an end, then the owner moves the card: the next
       expect({ where, Status }).toEqual({ where, Status: "Backlog" });
     });
   expect(tried).toBeGreaterThan(3);
-}, 60_000);
+}, 300_000);
 
 const CHOICES: [string, object[], string[]][] = [
   [
@@ -167,7 +167,7 @@ for (const [name, records, option] of CHOICES)
           ...complete,
         });
       });
-  }, 60_000);
+  }, 300_000);
 
 const CHANGES: [string, (world: World) => void, string][] = [
   [
@@ -226,7 +226,7 @@ for (const [name, change, status] of CHANGES)
         });
         expect(world.writes() - before).toBeLessThan(2);
       });
-  }, 60_000);
+  }, 300_000);
 
 test("The latest round was deleted, and the sync that goes back is killed at any point: a shortened note ends like in a complete sync", async () => {
   const LONG = "Sweep.\nSell the lamp.";
@@ -259,7 +259,7 @@ test("The latest round was deleted, and the sync that goes back is killed at any
         ...complete,
       });
     });
-}, 60_000);
+}, 300_000);
 
 test("The option for new rounds was added during a review, and that answer is killed at any point: the record ends with the whole new round", async () => {
   const inWorld = (work: (world: World) => Promise<void>) =>
@@ -298,4 +298,4 @@ test("The option for new rounds was added during a review, and that answer is ki
       }).toEqual({ where, issues: [], id: round(2).id, status: "Next up" });
     });
   expect(answers).toBeGreaterThan(2);
-}, 60_000);
+}, 300_000);

@@ -154,7 +154,7 @@ for (const part of [0, 1])
         );
       }
     },
-    60_000,
+    300_000,
   );
 
 test.concurrent(
@@ -213,7 +213,7 @@ test.concurrent(
       }
     }
   },
-  60_000,
+  300_000,
 );
 
 test("Moving to the real table: the first sync decides as if there had never been a trial", async () => {
@@ -472,5 +472,5 @@ test.concurrent.each(KILLED_CHOICES)(
       }
     }
   },
-  60_000,
+  300_000,
 );

@@ -8,7 +8,7 @@ import { commandWith, fillIn } from "../../dev/sync/agent-session.ts";
 import { TRIAL_DECISIONS_FILE } from "../home/decisions-folder.ts";
 import { TRIAL_TABLE } from "../trial.ts";
 
-const LIMIT = 60_000;
+const LIMIT = 300_000;
 const NOTICE = `The trial is on: prjsync writes only to a table named "${TRIAL_TABLE}", and changes nothing in Things. The table in the settings is `;
 const LEFT_OUT = "Would have changed in Things, but the trial is on";
 const RECORDS = [
@@ -215,7 +215,7 @@ test("the records and decisions of a trial are apart from the real ones", async 
     },
     { isTrial: true, records: RECORDS },
   );
-}, 60_000);
+}, 300_000);
 
 test("--trial off says what it means and asks once; only yes turns it off", async () => {
   await withSyncCli(

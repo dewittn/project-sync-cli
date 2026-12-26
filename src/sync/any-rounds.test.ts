@@ -34,7 +34,7 @@ test("A sync of any rounds does what its dry run listed, and the sync after it w
     expect({ seed, changes: again.changes }).toEqual({ seed, changes: [] });
     await world.nocodb.close();
   }
-}, 60_000);
+}, 300_000);
 
 test("A sync of any rounds is killed twice, at any points: the next one ends like one complete sync", async () => {
   for (const seed of SEEDS) {
@@ -62,4 +62,4 @@ test("A sync of any rounds is killed twice, at any points: the next one ends lik
     });
     await world.nocodb.close();
   }
-}, 60_000);
+}, 300_000);

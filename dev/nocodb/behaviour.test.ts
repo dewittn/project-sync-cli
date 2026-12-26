@@ -7,7 +7,7 @@ let empty: TestNocoDb;
 beforeAll(async () => {
   nocodb = await openTestNocoDb();
   empty = await openTestNocoDb([]);
-}, 30_000);
+}, 300_000);
 
 afterAll(async () => {
   await nocodb.close();

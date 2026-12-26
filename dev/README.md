@@ -12,6 +12,8 @@ The commands use `--no-env-file` because Bun otherwise loads a `.env` file from 
 | `bun run test:mirror`  | The local NocoDB, running. Runs the client's and the sync's tests on tables of their own, which they delete afterwards.              |
 | `bun run test:rebuild` | OrbStack, the export and the definitions file. Takes about 80 seconds and rebuilds the local NocoDB twice, which changes its tokens. |
 
+A time limit is only there to stop a test that hangs. It is five minutes everywhere. A release runs the gate on one of GitHub's Macs, which is several times slower, so a test may not depend on how fast the computer is. Few tests run at the same time, because some press keys at an exact pace and fail when too much else is running. `taskpolicy -b bun run test` runs the tests on the slow cores of a Mac, which comes close to that.
+
 Only one test command at a time may use the local NocoDB. `test:rebuild` deletes it, so nothing else may run then.
 
 The files that `test:mirror` names in `package.json` are written once and run at both levels. `openTestNocoDb` in `nocodb/test-nocodb.ts` gives them a table on the fake NocoDB, or on the local one when `PRJSYNC_TEST_NOCODB` is `mirror`. When the two disagree, correct `nocodb/fake-nocodb.ts`.

@@ -87,7 +87,7 @@ for (let part = 0; part < PARTS; part++) {
           );
         });
     },
-    60_000,
+    300_000,
   );
 
   test.concurrent(
@@ -128,7 +128,7 @@ for (let part = 0; part < PARTS; part++) {
           });
         });
     },
-    60_000,
+    300_000,
   );
 }
 
@@ -149,7 +149,7 @@ test("killed twice, at any two points: the third run ends like one complete run"
       });
       expect(issues.map(withoutRun).toSorted()).toEqual(completeIssues);
     });
-}, 60_000);
+}, 300_000);
 
 async function renameWhatIsNew(world: World): Promise<void> {
   for (const { type, attributes } of world.things.items)

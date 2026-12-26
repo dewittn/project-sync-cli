@@ -155,7 +155,7 @@ test("a change that shows late is confirmed, and one that never shows is a failu
 
 test("a write without an answer is judged by what is read back", async () => {
   const silent = { silentOn: "CreateOrUpdateItems" };
-  await withFakeThings({ faults: silent, timeoutMs: 400 }, async (fake) => {
+  await withFakeThings({ faults: silent, timeoutMs: 3_000 }, async (fake) => {
     const project = await projectOf(fake, EXACT);
     const tag = await fake.things.setStatusTag(project, "On Deck", STATUSES);
     expect(tag.ok).toBe(true);
@@ -462,7 +462,7 @@ test("no effects, or only on the project itself, are no failure", async () => {
 test("a read that answers with another project stops the write", async () => {
   const other = { type: "project", id: "b", attributes: { title: "Other" } };
   const fake = answeringServer({ structuredContent: { items: [other] } });
-  const things = await Things.open({ isTrial: false, fake, timeoutMs: 400 });
+  const things = await Things.open({ isTrial: false, fake });
   try {
     const result = await things.writeNote(
       { id: "a", title: "Mine", notes: "" },

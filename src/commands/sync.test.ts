@@ -80,7 +80,7 @@ test.concurrent(
       expect(written()).toBe(before);
     });
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -105,7 +105,7 @@ test.concurrent(
       );
     });
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -142,7 +142,7 @@ test.concurrent(
       },
     );
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -182,7 +182,7 @@ test.concurrent(
       );
     });
   },
-  60_000,
+  300_000,
 );
 
 test.concurrent(
@@ -243,7 +243,7 @@ test.concurrent(
       expect(await rows()).toHaveLength(9);
     });
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -273,7 +273,7 @@ test.concurrent(
       expect(journal).not.toMatch(/"written":"(maybe|no)"/);
     });
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -319,7 +319,7 @@ test.concurrent(
       pty.close();
     });
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -342,12 +342,12 @@ test.concurrent(
       expect(group()).toBe(server);
       child.kill("SIGKILL");
       await child.exited;
-      const deadline = Date.now() + 5_000;
+      const deadline = Date.now() + 20_000;
       while (group() && Date.now() < deadline) await Bun.sleep(20);
       expect(group()).toBe("");
     });
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -397,7 +397,7 @@ test.concurrent(
       expect(agent.stderr).toMatch(/ \d+ changes were made before that\.\n$/);
     });
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -456,7 +456,7 @@ test.concurrent(
       expect(log).not.toContain("kettle");
     });
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -523,7 +523,7 @@ test.concurrent(
       { records: [], fields: SYNC_FIELDS },
     );
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -544,7 +544,7 @@ test.concurrent(
       expect((await run(["status"])).stdout).toContain("It stopped:");
     });
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -567,7 +567,7 @@ test.concurrent(
       expect(written()).toBe(0);
     });
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -594,7 +594,7 @@ test.concurrent(
       expect(written()).toBe(0);
     });
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -614,7 +614,7 @@ test.concurrent(
       { overrides: { decisionsFolder: undefined } },
     );
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -639,7 +639,7 @@ test.concurrent(
       expect(JSON.stringify(kept)).not.toContain(token);
     });
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -656,7 +656,7 @@ test.concurrent(
       { overrides: { fieldMappings: {} } },
     );
   },
-  30_000,
+  300_000,
 );
 
 const QUESTION = "Do you want to go through them now?";
@@ -679,7 +679,7 @@ test.concurrent(
       { records: [], fields: SYNC_FIELDS },
     );
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -708,7 +708,7 @@ test.concurrent(
       pty.close();
     });
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -756,7 +756,7 @@ test.concurrent(
       { records: [...records, extra], fields: SYNC_FIELDS },
     );
   },
-  30_000,
+  300_000,
 );
 
 test.concurrent(
@@ -778,5 +778,5 @@ test.concurrent(
       });
     });
   },
-  30_000,
+  300_000,
 );

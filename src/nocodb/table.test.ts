@@ -15,7 +15,7 @@ let table: Table;
 beforeAll(async () => {
   nocodb = await openTestNocoDb();
   table = await openTable();
-}, 30_000);
+}, 300_000);
 
 afterAll(() => nocodb.close());
 

@@ -95,7 +95,7 @@ test("only the file that starts the Things server may start a program", async ()
     expect({ file, code, exitCode }).toEqual({ file, code, exitCode: 1 });
     expect(text).toMatch(/no-restricted-/);
   }
-}, 30_000);
+}, 300_000);
 
 const LOCK_CODE = [
   'process.on("SIGINT", () => process.exit(130));',

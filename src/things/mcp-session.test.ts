@@ -100,11 +100,11 @@ test("a server that stops at the start or later gives its reason", async () => {
 });
 
 test("a server that does not answer in time is an error", async () => {
-  await expect(callOnce(scriptedServer(), 300)).rejects.toThrow(
-    "did not answer initialize within 300 ms",
+  await expect(callOnce(scriptedServer(), 3_000)).rejects.toThrow(
+    "did not answer initialize within 3000 ms",
   );
-  await expect(callOnce(answeringServer(), 300)).rejects.toThrow(
-    "did not answer FindItems within 300 ms",
+  await expect(callOnce(answeringServer(), 3_000)).rejects.toThrow(
+    "did not answer FindItems within 3000 ms",
   );
 });
 

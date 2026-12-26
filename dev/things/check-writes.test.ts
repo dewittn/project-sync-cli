@@ -74,7 +74,7 @@ test("it prints both texts when a note comes back differently", async () => {
       stdout.indexOf("Create the project"),
     );
   });
-}, 60_000);
+}, 300_000);
 
 test.each([
   ["a closed", "completed"],

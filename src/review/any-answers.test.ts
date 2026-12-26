@@ -200,7 +200,7 @@ test("A Choice Shows What It Would Change: what the screen marked is what is wri
     "set-status",
     "text",
   ]);
-}, 60_000);
+}, 300_000);
 
 test("The data has changed since: whatever was edited meanwhile, only what was marked is written, or it is named with the value it replaced", async () => {
   let refused = 0;
@@ -212,7 +212,7 @@ test("The data has changed since: whatever was edited meanwhile, only what was m
     },
   });
   expect(refused).toBeGreaterThan(25);
-}, 60_000);
+}, 300_000);
 
 test("a text that is replaced and not shown whole is asked about once more, at any size", async () => {
   let hidden = 0;
@@ -229,7 +229,7 @@ test("a text that is replaced and not shown whole is asked about once more, at a
     },
   });
   expect(hidden).toBeGreaterThan(10);
-}, 60_000);
+}, 300_000);
 
 const ROUND_KINDS: [string, (change: ChangeEntry) => boolean][] = [
   ["another Status", ({ round }) => round!.status !== round!.before.status],
@@ -259,4 +259,4 @@ for (const isChanged of [false, true])
     expect([...reached].toSorted()).toEqual(
       ROUND_KINDS.map(([kind]) => kind).toSorted(),
     );
-  }, 60_000);
+  }, 300_000);

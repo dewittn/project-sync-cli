@@ -42,7 +42,7 @@ beforeAll(async () => {
   await buildProgram({ isRelease: false, outfile: ordinary });
   await buildProgram({ isRelease: true, outfile: release });
   nocodb = await openTestNocoDb();
-}, 60_000);
+}, 300_000);
 
 beforeEach(() => void nocodb.seen.splice(0));
 
@@ -124,7 +124,7 @@ for (const way of WAYS) {
         expect(variable.exitCode).toBe(1);
       }
     });
-  }, 30_000);
+  }, 300_000);
 
   test(`${way} refuses the folder that a linked real home folder leads to`, async () => {
     await withTestCli(async (cli) => {
@@ -205,7 +205,7 @@ for (const way of WAYS) {
         expect(exitCode).toBe(1);
       }
     });
-  }, 30_000);
+  }, 300_000);
 
   test(`${way} stays on test data in a folder with a hostile .env and bunfig.toml`, async () => {
     await withRealHome(async (cli, real) => {
@@ -318,7 +318,7 @@ for (const way of WAYS)
       expect(await readFile(decisions, "utf8")).toBe(EMPTY_DECISIONS_FILE);
       expect(nocodb.seen).toEqual([]);
     });
-  }, 30_000);
+  }, 300_000);
 
 test("source refuses a decisions file that is a link to one outside its test home folder", async () => {
   await withTestCli(async (cli) => {
@@ -359,7 +359,7 @@ test("A sync from source: with or without flags it touches no other server, home
     const fakeThings = join(cli.checkout, "dev-data/fake-things.json");
     expect(await Bun.file(fakeThings).exists()).toBeFalse();
   });
-}, 30_000);
+}, 300_000);
 
 test("a build reads no .env or bunfig.toml from the current folder", async () => {
   await withTestCli(async (cli) => {
@@ -431,7 +431,7 @@ test("the build command makes an ordinary build that uses its checkout's test ho
       await table.close();
     }
   });
-}, 30_000);
+}, 300_000);
 
 test("a release build uses the user's own config, and a named home folder instead of it", async () => {
   await withTestCli(async (cli) => {
@@ -471,7 +471,7 @@ test("The settings don't mention the trial: a release build is in trial, and ref
       expect(refused.stderr).toContain('"trial" is not true or false');
     }
   });
-}, 30_000);
+}, 300_000);
 
 test("a release build is in trial until its config turns that off, and source and an ordinary build are not", async () => {
   await withTestCli(async (cli) => {
@@ -514,4 +514,4 @@ test("a release build is in trial until its config turns that off, and source an
       expect(stdout).toContain("Trial:           off");
     }
   });
-}, 30_000);
+}, 300_000);

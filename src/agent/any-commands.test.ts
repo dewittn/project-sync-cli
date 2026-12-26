@@ -163,5 +163,5 @@ test.concurrent(
     ]);
     expect([...settled.values()].reduce((a, b) => a + b)).toBeGreaterThan(300);
   },
-  60_000,
+  300_000,
 );

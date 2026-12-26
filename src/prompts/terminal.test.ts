@@ -87,7 +87,7 @@ test("a key pressed while the program was busy doesn't answer the next question"
     expect(await child.exited).toBe(0);
     pty.close();
   });
-}, 30_000);
+}, 300_000);
 
 test("a Return that was held back is not given to a question that came after it", async () => {
   await withTestCli(async (cli) => {
@@ -107,4 +107,4 @@ test("a Return that was held back is not given to a question that came after it"
     expect(await child.exited).toBe(0);
     pty.close();
   });
-}, 30_000);
+}, 300_000);

@@ -42,4 +42,4 @@ test("a release build starts the program in the Applications folder and takes no
       `Things is missing: there is no ${elsewhere}Things3.app/`,
     );
   });
-}, 30_000);
+}, 300_000);

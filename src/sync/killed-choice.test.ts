@@ -136,7 +136,7 @@ for (const one of CASES)
           await world.nocodb.close();
         }
       },
-      60_000,
+      300_000,
     );
 
 const OWNER_LINE = "STOP, this is for me";
@@ -193,7 +193,7 @@ for (const one of CASES)
         await world.nocodb.close();
       }
     },
-    60_000,
+    300_000,
   );
 
 test.concurrent(
@@ -232,7 +232,7 @@ test.concurrent(
       await world.nocodb.close();
     }
   },
-  60_000,
+  300_000,
 );
 
 test("the cases hold every way to settle an issue", () => {

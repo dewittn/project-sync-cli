@@ -66,7 +66,7 @@ test.concurrent(
       expect(again.changes).toEqual([]);
     });
   },
-  60_000,
+  300_000,
 );
 
 test.concurrent(
@@ -96,7 +96,7 @@ test.concurrent(
       });
     });
   },
-  60_000,
+  300_000,
 );
 
 test.concurrent(
@@ -120,5 +120,5 @@ test.concurrent(
       });
     });
   },
-  60_000,
+  300_000,
 );

@@ -9,7 +9,7 @@ import { Pty } from "../../dev/cli/pty.ts";
 import { type SyncCli, withSyncCli } from "../../dev/cli/sync-cli.ts";
 import { NAMES } from "../../dev/sync/every-issue.ts";
 
-const LIMIT = 60_000;
+const LIMIT = 300_000;
 const CTRL_C = "\u0003";
 const CTRL_D = "\u0004";
 const ESCAPE = "\u001b";
@@ -25,6 +25,8 @@ const HOLDS = [
 ];
 const AFTER_WAITING_MS = 300;
 const QUIET_MS = 900;
+const LINK = "❯ 1  Link to";
+const LET_GO = "Let go of Return for a moment, then press it once.";
 const COMPLETED = { Status: "Completed: 2026" };
 
 async function findRow({ rows }: SyncCli, id: number) {
@@ -442,14 +444,17 @@ test.concurrent(
       const child = pty.start(["review"]);
       await pty.seeDrawn("❯ 1  ");
       pty.write("\r");
-      await pty.seeDrawn("❯ 1  Link to");
+      await pty.seeDrawn(LINK);
       const question = pty.drawn.text;
-      for (let tap = 0; tap < 3; tap++) {
-        await Bun.sleep(400);
+      await pty.press(ESCAPE);
+      await pty.until(() => !pty.drawn.text.includes(LINK), "the list");
+      const isExplained = () => pty.drawn.text.includes(LET_GO);
+      for (let tap = 0; tap < 100 && !isExplained(); tap++)
+        await pty.press("\r");
+      for (let held = 0; held < 1000; held += 100) {
         pty.write("\r");
-        await pty.seeDrawn(
-          "Let go of Return for a moment, then press it once.",
-        );
+        await Bun.sleep(100);
+        expect(isExplained()).toBe(true);
       }
       await pty.until(() => pty.drawn.text === question, "the keys again");
       await pty.press("\r");

@@ -75,9 +75,10 @@ decides it, and no flag or variable may change it for one run.
 ## A release
 
 Publishing a GitHub release runs `.github/workflows/release.yml`. Its tag is `v`
-and the version in `package.json`. `dev/release/` tests the workflow's rules and
-`install.sh`. Pin an outside action to a full commit hash, with its version in the
-step's name.
+and the version in `package.json`. Run the workflow by hand on `main` first: it
+tests and builds on GitHub's slower Mac and attaches nothing. `dev/release/` tests
+the workflow's rules and `install.sh`. Pin an outside action to a full commit hash,
+with its version in the step's name.
 
 ## The token
 

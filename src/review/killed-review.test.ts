@@ -215,7 +215,7 @@ for (const one of CASES)
         await world.nocodb.close();
       }
     },
-    60_000,
+    300_000,
   );
 
 for (const one of CASES)
@@ -257,5 +257,5 @@ for (const one of CASES)
       }
       expect(finished).toBeGreaterThan(1);
     },
-    60_000,
+    300_000,
   );

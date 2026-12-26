@@ -165,7 +165,7 @@ test("the drawing holds at every size and for every text: it fills the window, t
       }
     }
   }
-}, 60_000);
+}, 300_000);
 
 test("a frame is never wider than the window, whatever a view draws", () => {
   for (const { columns, rows } of SIZES) {

@@ -98,7 +98,7 @@ for (const mode of ["flag", "variable"])
         expect(saved).not.toContain(cli.nocodb.token);
       });
     },
-    60_000,
+    300_000,
   );
 
 test.concurrent(

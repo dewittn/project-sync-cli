@@ -145,7 +145,7 @@ test("a terminal shows what is typed, except for the token", async () => {
     }
   });
   expectAnswersWithoutToken(outcome);
-}, 15_000);
+}, 300_000);
 
 test.each(["\r", "\n", "\r\n"])(
   "answers pasted at once, with %j between them, do not show the token",
@@ -156,7 +156,7 @@ test.each(["\r", "\n", "\r\n"])(
     });
     expectAnswersWithoutToken(outcome);
   },
-  15_000,
+  300_000,
 );
 
 test("a paste that ends inside the token does not show that part", async () => {
@@ -169,7 +169,7 @@ test("a paste that ends inside the token does not show that part", async () => {
     write(`mtypx\x7fed\r`);
   });
   expectAnswersWithoutToken(outcome);
-}, 15_000);
+}, 300_000);
 
 test("text deleted in the token question cannot be brought back in the next one", async () => {
   const outcome = await answerInTerminal(async (write, until) => {
@@ -183,7 +183,7 @@ test("text deleted in the token question cannot be brought back in the next one"
     write(`${ANSWERS[3][1]}\r`);
   });
   expectAnswersWithoutToken(outcome);
-}, 15_000);
+}, 300_000);
 
 test.each([
   ["NocoDB address", "--nocodb-url", `http://127.0.0.1:1/${TOKEN}`],
@@ -214,7 +214,7 @@ test("Ctrl-C ends the questions and saves nothing", async () => {
   expect(exitCode).toBe(1);
   expect(screen).toContain("The input ended before");
   expect(saved).toEqual({});
-}, 15_000);
+}, 300_000);
 
 test("--reset asks first, and repairs a config that cannot be read", async () => {
   await withTestCli(async ({ run, testHome }) => {

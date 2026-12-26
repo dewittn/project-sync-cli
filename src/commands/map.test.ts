@@ -296,7 +296,7 @@ test.each([
           },
         });
         const until = async (isReady: () => boolean) => {
-          const deadline = Date.now() + 5_000;
+          const deadline = Date.now() + 20_000;
           while (!isReady() && Date.now() < deadline) await Bun.sleep(5);
           expect(isReady()).toBeTrue();
         };

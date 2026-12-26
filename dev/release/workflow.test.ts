@@ -10,8 +10,10 @@ type Step = {
   uses?: string;
   run?: string;
   env?: Record<string, string>;
+  if?: string;
 };
 type Job = {
+  if?: string;
   "runs-on": string;
   permissions: Record<string, string>;
   steps: Step[];
@@ -23,6 +25,7 @@ type Workflow = {
 };
 
 const FILE = join(REPO_ROOT, ".github/workflows/release.yml");
+const ONLY_FOR_A_RELEASE = "github.event_name == 'release'";
 const PINNED = /^[\w-]+\/[\w-]+@[0-9a-f]{40}$/;
 const workflow = Bun.YAML.parse(await Bun.file(FILE).text()) as Workflow;
 const { build, attach } = workflow.jobs;
@@ -34,11 +37,26 @@ function runOf(job: Job, name: string): string {
 }
 
 test("Tagging a release: publishing it starts the workflow, and only the job that attaches the files may write", () => {
-  expect(workflow.on).toEqual({ release: { types: ["published"] } });
+  expect(workflow.on).toEqual({
+    release: { types: ["published"] },
+    workflow_dispatch: null,
+  });
   expect(workflow.permissions).toEqual({});
   expect(build["runs-on"]).toStartWith("macos-");
   expect(build.permissions).toEqual({ contents: "read" });
   expect(attach.permissions).toEqual({ contents: "write" });
+});
+
+test("a run by hand skips the tag, does the rest of the build and attaches nothing", () => {
+  const skipped = build.steps.filter((step) => step.if);
+  expect(skipped.map(({ name }) => name)).toEqual([
+    "Compare the tag with the version in package.json",
+  ]);
+  expect(skipped[0]!.if).toBe(ONLY_FOR_A_RELEASE);
+  expect(build.if).toBeUndefined();
+  expect(attach.if).toBe(ONLY_FOR_A_RELEASE);
+  const usesTag = build.steps.filter(({ env }) => env?.TAG);
+  expect(usesTag).toEqual(skipped);
 });
 
 test("every outside action is pinned to a full hash and its step names the version", () => {
