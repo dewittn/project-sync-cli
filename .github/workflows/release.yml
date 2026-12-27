@@ -13,9 +13,9 @@ defaults:
 
 jobs:
   build:
-    name: Test and build
-    runs-on: macos-26
-    timeout-minutes: 20
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -43,8 +43,11 @@ jobs:
       - name: Install the development packages
         run: bun install --frozen-lockfile
 
-      - name: Run the gate
-        run: bun run check
+      - name: Check the types
+        run: bun run typecheck
+
+      - name: Run the linter
+        run: bun run lint
 
       - name: Build the release and its SHA-256
         run: |
@@ -55,12 +58,8 @@ jobs:
           cd dist/assets
           shasum -a 256 prjsync-macos-arm64 > prjsync-macos-arm64.sha256
 
-      - name: Check that the binary starts and has the right version
-        run: |
-          file dist/assets/prjsync-macos-arm64 | grep -q "Mach-O 64-bit executable arm64"
-          home="$(mktemp -d)"
-          version="$(jq -r .version package.json)"
-          [ "$(HOME="$home" dist/assets/prjsync-macos-arm64 --version)" = "$version" ]
+      - name: Check that the program is made for a Mac and its signature is valid
+        run: bun --no-env-file dev/release/check-program.ts dist/assets/prjsync-macos-arm64
 
       - name: Hand the files to the next job (actions/upload-artifact v7.0.2)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

@@ -74,11 +74,18 @@ decides it, and no flag or variable may change it for one run.
 
 ## A release
 
+Run the gate on a Mac first, on the commit that gets the tag. The workflow doesn't
+run the tests, and nothing on GitHub shows whether somebody did.
+
 Publishing a GitHub release runs `.github/workflows/release.yml`. Its tag is `v`
-and the version in `package.json`. Run the workflow by hand on `main` first: it
-tests and builds on GitHub's slower Mac and attaches nothing. `dev/release/` tests
-the workflow's rules and `install.sh`. Pin an outside action to a full commit hash,
-with its version in the step's name.
+and the version in `package.json`. The workflow builds the program for the Mac on
+Linux, because GitHub's Macs are often not available. It can't start the program,
+so `dev/release/check-program.ts` checks the signature: macOS kills a program
+without a valid one. Run the workflow by hand on `main` before you publish. It
+then attaches nothing.
+
+`dev/release/` tests the workflow's rules and `install.sh`. Pin an outside action
+to a full commit hash, with its version in the step's name.
 
 ## The token
 

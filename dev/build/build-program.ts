@@ -22,6 +22,11 @@ export async function buildProgram({
   await Bun.build({
     entrypoints: [resolve(REPO_ROOT, entry)],
     define: isRelease ? RELEASE : ORDINARY,
-    compile: { outfile, autoloadDotenv: false, autoloadBunfig: false },
+    compile: {
+      target: "bun-darwin-arm64",
+      outfile,
+      autoloadDotenv: false,
+      autoloadBunfig: false,
+    },
   });
 }

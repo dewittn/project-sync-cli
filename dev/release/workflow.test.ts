@@ -42,7 +42,6 @@ test("Tagging a release: publishing it starts the workflow, and only the job tha
     workflow_dispatch: null,
   });
   expect(workflow.permissions).toEqual({});
-  expect(build["runs-on"]).toStartWith("macos-");
   expect(build.permissions).toEqual({ contents: "read" });
   expect(attach.permissions).toEqual({ contents: "write" });
 });
@@ -69,12 +68,29 @@ test("every outside action is pinned to a full hash and its step names the versi
   }
 });
 
-test("the tag is compared first, and the gate runs before the build", () => {
+test("no job waits for one of GitHub's Macs", () => {
+  for (const job of Object.values(workflow.jobs))
+    expect(job["runs-on"]).toBe("ubuntu-24.04");
+});
+
+test("the tag is compared first, and the program is checked before it is handed on", () => {
   const order = build.steps.map(({ run = "" }) => run);
   const at = (text: string) => order.findIndex((run) => run.includes(text));
   expect(at("$TAG")).toBe(1);
-  expect(at("bun run check")).toBeGreaterThan(at("--frozen-lockfile"));
-  expect(at("build:release")).toBeGreaterThan(at("bun run check"));
+  const steps = [
+    "--frozen-lockfile",
+    "bun run typecheck",
+    "bun run lint",
+    "build:release",
+    "dev/release/check-program.ts dist/assets/prjsync-macos-arm64",
+  ].map(at);
+  const upload = build.steps.findIndex(({ uses = "" }) =>
+    uses.startsWith("actions/upload-artifact@"),
+  );
+  expect(steps).not.toContain(-1);
+  expect([...steps, upload]).toEqual(
+    [...steps, upload].toSorted((a, b) => a - b),
+  );
 });
 
 test("no step puts a value from GitHub into its script", () => {

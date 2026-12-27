@@ -29,7 +29,7 @@ Use an `https://` address for a server that isn't on your own network. `prjsync`
 
 The release is not notarized by Apple. `install.sh` compares the program with the SHA-256 in the same release, which finds a damaged download but not a release that someone else published. To rule that out, [build it from source](docs/README.md#install).
 
-The release is built on GitHub from the tagged commit. The outside actions it uses are pinned to a commit.
+The release is built on GitHub from the tagged commit. The outside actions it uses are pinned to a commit. The tests need a Mac, so they run on the author's own before a release is published. GitHub does not run them, and nothing there shows that they passed.
 
 ## Report a vulnerability
 

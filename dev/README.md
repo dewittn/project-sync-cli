@@ -12,7 +12,7 @@ The commands use `--no-env-file` because Bun otherwise loads a `.env` file from 
 | `bun run test:mirror`  | The local NocoDB, running. Runs the client's and the sync's tests on tables of their own, which they delete afterwards.              |
 | `bun run test:rebuild` | OrbStack, the export and the definitions file. Takes about 80 seconds and rebuilds the local NocoDB twice, which changes its tokens. |
 
-A time limit is only there to stop a test that hangs. It is five minutes everywhere. A release runs the gate on one of GitHub's Macs, which is several times slower, so a test may not depend on how fast the computer is. Few tests run at the same time, because some press keys at an exact pace and fail when too much else is running. `taskpolicy -b bun run test` runs the tests on the slow cores of a Mac, which comes close to that.
+A time limit is only there to stop a test that hangs. It is five minutes everywhere. A test may not depend on how fast the computer is. Few tests run at the same time, because some press keys at an exact pace and fail when too much else is running. `taskpolicy -b bun run test` runs the tests on the slow cores of a Mac, which shows whether one does.
 
 Only one test command at a time may use the local NocoDB. `test:rebuild` deletes it, so nothing else may run then.
 
@@ -30,7 +30,9 @@ The files that `test:mirror` names in `package.json` are written once and run at
 
 `isTrial: true` puts a `World`, `withSyncCli` or `withEveryIssueCli` in trial, on a table named `Projects Testing`. `rename` of a test table changes its name on the server. `after` gives a second `World` the Things and the records of an earlier one, to show what a trial leaves behind.
 
-`release/` tests `install.sh` against files served on this Mac, in a scratch home folder, and the rules of the release workflow. To try the workflow's other steps, run them by hand in a clone, with `HOME` set to an empty folder.
+`release/` tests `install.sh` against files served on this Mac, in a scratch home folder, and the rules of the release workflow. `release/check-program.ts` checks that a program is made for a Mac with Apple silicon and that its signature is valid. Its test compares the answers with those of `codesign`.
+
+The release workflow runs on Linux. It checks the types, runs the linter, builds the program and checks its signature, but it can't run the tests or start the program. So run `bun run check` on a Mac before you publish a release. GitHub can't tell whether you did. To try the workflow itself, start it by hand on a branch: `gh workflow run release.yml --ref <branch>`. It then attaches nothing.
 
 To try a review yourself, on made-up data in a folder that is deleted afterwards:
 
